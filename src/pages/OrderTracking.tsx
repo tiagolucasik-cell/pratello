@@ -23,6 +23,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import { DeliveredCelebration, OrderPlacedSplash, StarPicker } from '../components/Celebration';
 import DeliveryMap, { courierFraction } from '../components/DeliveryMap';
 import { useApp } from '../context/AppContext';
+import { itemDetail } from '../utils/extras';
 import type { OrderStatus } from '../types';
 import { formatLocation, formatLocationFull, formatPayment, formatPrice, formatTime } from '../utils/format';
 import { courierStateFor, RIDE_MS, useDeliveryGeo } from '../utils/tracking';
@@ -404,10 +405,11 @@ export default function OrderTracking() {
                 <UtensilsCrossed size={14} /> Itens
               </p>
               <ul className="space-y-1">
-                {order.items.map((it) => (
-                  <li key={it.productId} className="flex justify-between gap-3 text-zinc-700">
+                {order.items.map((it, i) => (
+                  <li key={i} className="flex justify-between gap-3 text-zinc-700">
                     <span>
                       <b className="text-zinc-900">{it.quantity}x</b> {it.name}
+                      {itemDetail(it) && <span className="block text-xs text-zinc-500">{itemDetail(it)}</span>}
                     </span>
                     <span className="shrink-0">{formatPrice(it.price * it.quantity)}</span>
                   </li>
@@ -417,6 +419,12 @@ export default function OrderTracking() {
                 <p className="mt-2 flex justify-between text-zinc-500">
                   <span>Frete</span>
                   <span>{formatPrice(order.deliveryFee)}</span>
+                </p>
+              )}
+              {!!order.pointsDiscount && (
+                <p className="mt-1 flex justify-between text-green-700">
+                  <span>Pratello Pontos ({order.pointsUsed} pts)</span>
+                  <span>- {formatPrice(order.pointsDiscount)}</span>
                 </p>
               )}
               {!!order.discount && (

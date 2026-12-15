@@ -1,8 +1,10 @@
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Check, Flame, Loader2, MapPin, Palette, Plus, RotateCcw, Search, Star, Store } from 'lucide-react';
+import { Check, Flame, Loader2, MapPin, Palette, Plus, RotateCcw, Search, Smartphone, Star, Store } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { InstallButton, PhoneAccessPanel } from '../../components/PhoneAccess';
+import ThemeToggle from '../../components/ThemeToggle';
 import { Button } from '../../components/ui';
 import { DEFAULT_RESTAURANT, TILE_OPTIONS, TILE_URL, geocode, getRestaurant, setRestaurant, type RestaurantPlace } from '../../utils/geo';
 import { ACCENTS, DEFAULT_ACCENT, getAccent, setAccent, type AccentId } from '../../utils/theme';
@@ -89,6 +91,25 @@ export default function Settings() {
               Combo <span className="text-yellow-400">com 15% off</span>
             </span>
           </div>
+        </div>
+      </section>
+      <section className="mt-6 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="flex items-center gap-2 font-bold text-zinc-900">
+              <Smartphone size={18} /> App no celular (Android)
+            </h2>
+            <p className="mt-1 max-w-xl text-sm text-zinc-600">
+              Mostre o QR code para os clientes abrirem o cardápio no celular. No Android o Pratello pode ser instalado como app.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <ThemeToggle label />
+            <InstallButton />
+          </div>
+        </div>
+        <div className="mt-5">
+          <PhoneAccessPanel />
         </div>
       </section>
       <RestaurantLocation />

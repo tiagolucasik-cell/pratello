@@ -1,21 +1,29 @@
-import { Clock, Minus, Plus, X } from 'lucide-react';
+import { Check, Clock, Heart, Minus, Plus, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import type { ItemOptions } from '../context/AppContext';
 import type { Product } from '../types';
+import { extrasFor } from '../utils/extras';
 import { discountPercent, formatPrice, prepRange } from '../utils/format';
 import ProductImage from './ProductImage';
 
 interface Props {
   product: Product | null;
   onClose: () => void;
-  onAdd: (product: Product, quantity: number) => void;
+  onAdd: (product: Product, quantity: number, options: ItemOptions) => void;
+  favorite?: boolean;
+  onToggleFavorite?: () => void;
 }
 
 /** Detalhes do prato com seletor de quantidade (estilo marketplace). */
-export default function ProductModal({ product, onClose, onAdd }: Props) {
+export default function ProductModal({ product, onClose, onAdd, favorite, onToggleFavorite }: Props) {
   const [qty, setQty] = useState(1);
+  const [extras, setExtras] = useState<string[]>([]);
+  const [removed, setRemoved] = useState<string[]>([]);
 
   useEffect(() => {
     setQty(1);
+    setExtras([]);
+    setRemoved([]);
     if (!product) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -24,6 +32,9 @@ export default function ProductModal({ product, onClose, onAdd }: Props) {
 
   if (!product) return null;
   const off = discountPercent(product.price, product.originalPrice);
+  const offered = extrasFor(product);
+  const unit = product.price + offered.filter((e) => extras.includes(e.name)).reduce((s, e) => s + e.price, 0);
+  const toggle = (list: string[], set: (v: string[]) => void, v: string) => set(list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-zinc-900/60 sm:items-center sm:p-4" onClick={onClose}>
@@ -49,6 +60,16 @@ export default function ProductModal({ product, onClose, onAdd }: Props) {
           <div className="flex-1 overflow-y-auto p-5 sm:p-6">
             <div className="flex items-start justify-between gap-3">
               <h2 className="text-xl font-extrabold text-zinc-900">{product.name}</h2>
+              {onToggleFavorite && (
+                <button
+                  onClick={onToggleFavorite}
+                  aria-pressed={favorite}
+                  aria-label={favorite ? 'Remover dos favoritos' : 'Salvar nos favoritos'}
+                  className={`ml-auto rounded-lg p-1.5 hover:bg-zinc-100 ${favorite ? 'text-red-500' : 'text-zinc-400'}`}
+                >
+                  <Heart size={20} fill={favorite ? 'currentColor' : 'none'} />
+                </button>
+              )}
               <button onClick={onClose} className="hidden rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 sm:block" aria-label="Fechar">
                 <X size={20} />
               </button>
@@ -69,15 +90,57 @@ export default function ProductModal({ product, onClose, onAdd }: Props) {
               <Clock size={14} /> Preparo estimado: {prepRange(product.prepTime)}
             </p>
 
+            {offered.length > 0 && (
+              <div className="mt-5">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Adicionais</p>
+                <ul className="divide-y divide-zinc-100 rounded-xl ring-1 ring-zinc-200">
+                  {offered.map((e) => {
+                    const on = extras.includes(e.name);
+                    return (
+                      <li key={e.name}>
+                        <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={on}
+                          data-extra={e.name}
+                          onClick={() => toggle(extras, setExtras, e.name)}
+                          className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm hover:bg-zinc-50"
+                        >
+                          <span className={`grid h-5 w-5 shrink-0 place-items-center rounded-md border-2 ${on ? 'border-yellow-500 bg-yellow-400 text-zinc-900' : 'border-zinc-300'}`}>
+                            {on && <Check size={12} strokeWidth={3} />}
+                          </span>
+                          <span className="flex-1 text-zinc-800">{e.name}</span>
+                          <span className="font-semibold text-zinc-600">{e.price > 0 ? `+ ${formatPrice(e.price)}` : 'grátis'}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+
             {product.ingredients.length > 0 && (
               <div className="mt-5">
-                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">Ingredientes</p>
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-zinc-500">Ingredientes</p>
+                <p className="mb-2 text-[11px] text-zinc-400">Toque para tirar do prato</p>
                 <div className="flex flex-wrap gap-1.5">
-                  {product.ingredients.map((i) => (
-                    <span key={i} className="rounded-full bg-zinc-100 px-2.5 py-1 text-xs text-zinc-700">
-                      {i}
-                    </span>
-                  ))}
+                  {product.ingredients.map((i) => {
+                    const off = removed.includes(i);
+                    return (
+                      <button
+                        key={i}
+                        type="button"
+                        aria-pressed={off}
+                        data-ingredient={i}
+                        onClick={() => toggle(removed, setRemoved, i)}
+                        className={`rounded-full px-2.5 py-1 text-xs transition-colors ${
+                          off ? 'bg-red-50 text-red-600 line-through ring-1 ring-red-200' : 'bg-zinc-100 text-zinc-700 hover:bg-zinc-200'
+                        }`}
+                      >
+                        {off ? `sem ${i}` : i}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -94,11 +157,11 @@ export default function ProductModal({ product, onClose, onAdd }: Props) {
               </button>
             </div>
             <button
-              onClick={() => onAdd(product, qty)}
+              onClick={() => onAdd(product, qty, { extras, removed })}
               className="flex flex-1 items-center justify-between rounded-xl bg-yellow-400 px-4 py-3 text-sm font-bold text-zinc-900 hover:bg-yellow-500"
             >
               <span>Adicionar</span>
-              <span>{formatPrice(product.price * qty)}</span>
+              <span>{formatPrice(unit * qty)}</span>
             </button>
           </div>
         </div>

@@ -1,16 +1,18 @@
-import { Armchair, ArrowLeft, Bike, ChevronRight, MapPin, Receipt, RotateCcw, Star } from 'lucide-react';
+import { Armchair, ArrowLeft, Bike, ChevronRight, Coins, MapPin, Receipt, RotateCcw, Star } from 'lucide-react';
 import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import type { Order } from '../types';
+import { itemDetail } from '../utils/extras';
 import { formatLocation, formatPrice, formatTime, isToday, STATUS_STEP, trackingLabel } from '../utils/format';
+import { REDEEM_STEP, REDEEM_VALUE } from '../utils/loyalty';
 
 const formatWhen = (t: number) =>
   isToday(t) ? `Hoje, ${formatTime(t)}` : new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }) + `, ${formatTime(t)}`;
 
 /** Lista de pedidos do cliente: em andamento (com acesso ao rastreio) e histórico. */
 export default function MyOrders() {
-  const { orders, session, addToCart, products } = useApp();
+  const { orders, session, addToCart, products, points } = useApp();
   const navigate = useNavigate();
   const clientId = session?.type === 'cliente' ? session.clientId : '';
   const mine = useMemo(() => orders.filter((o) => o.clientId === clientId).sort((a, b) => b.createdAt - a.createdAt), [orders, clientId]);
@@ -19,7 +21,8 @@ export default function MyOrders() {
 
   const reorder = (o: Order) => {
     o.items.forEach((it) => {
-      if (products.some((p) => p.id === it.productId && p.available)) addToCart(it.productId, it.quantity);
+      if (products.some((p) => p.id === it.productId && p.available))
+        addToCart(it.productId, it.quantity, { extras: it.extras?.map((e) => e.name), removed: it.removed });
     });
     navigate('/checkout');
   };
@@ -36,6 +39,39 @@ export default function MyOrders() {
       </header>
 
       <main className="mx-auto max-w-3xl space-y-8 px-4 py-6 sm:px-6">
+        {points ? (
+          <section data-points className="relative overflow-hidden rounded-2xl bg-zinc-900 p-5 text-white shadow-sm">
+            <div className="absolute -right-8 -top-8 h-32 w-32 rounded-full bg-yellow-400/20" />
+            <div className="relative flex items-center gap-4">
+              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-yellow-400 text-zinc-900">
+                <Coins size={24} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold uppercase tracking-wide text-zinc-400">Pratello Pontos</p>
+                <p className="text-3xl font-extrabold">
+                  {points.balance} <span className="text-base font-bold text-yellow-400">pts</span>
+                </p>
+                <p className="text-xs text-zinc-300">
+                  {points.redeemable > 0 ? `Vale ${formatPrice(points.redeemable)} de desconto no próximo pedido.` : `Faltam ${REDEEM_STEP - points.balance} pts para ganhar ${formatPrice(REDEEM_VALUE)}.`}
+                  {points.pending > 0 && ` +${points.pending} pts chegando com os pedidos em andamento.`}
+                </p>
+              </div>
+            </div>
+            <div className="relative mt-4 h-2 overflow-hidden rounded-full bg-white/15">
+              <div className="h-full rounded-full bg-yellow-400" style={{ width: `${((points.balance % REDEEM_STEP) / REDEEM_STEP) * 100}%` }} />
+            </div>
+            <p className="relative mt-2 text-[11px] text-zinc-400">
+              1 ponto por real gasto · {REDEEM_STEP} pts = {formatPrice(REDEEM_VALUE)} · use na tela de pagamento
+            </p>
+          </section>
+        ) : (
+          session?.type === 'cliente' && (
+            <p className="flex items-center gap-2 rounded-2xl bg-white p-4 text-sm text-zinc-600 shadow-sm ring-1 ring-zinc-200">
+              <Coins size={18} className="shrink-0 text-yellow-600" /> Crie uma conta para juntar Pratello Pontos e ganhar descontos.
+            </p>
+          )
+        )}
+
         {mine.length === 0 && (
           <div className="rounded-2xl bg-white p-10 text-center shadow-sm ring-1 ring-zinc-200">
             <div className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-full bg-zinc-100 text-zinc-500">
@@ -107,7 +143,7 @@ export default function MyOrders() {
                         {trackingLabel(o)} · <span className="font-semibold text-zinc-500">{formatWhen(o.updatedAt)}</span>
                       </p>
                       <p className="truncate text-xs text-zinc-500">
-                        #{o.number} · {o.items.map((it) => `${it.quantity}x ${it.name}`).join(', ')}
+                        #{o.number} · {o.items.map((it) => `${it.quantity}x ${it.name}${itemDetail(it) ? ` (${itemDetail(it)})` : ''}`).join(', ')}
                       </p>
                       <p className="truncate text-xs text-zinc-400">{formatLocation(o.location)}</p>
                       {o.rating ? (

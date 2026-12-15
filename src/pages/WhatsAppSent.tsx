@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import type { Order } from '../types';
+import { itemDetail } from '../utils/extras';
 import { formatLocationFull, formatPayment, formatPrice, formatTime } from '../utils/format';
 
 /** Texto do pedido como ficaria na mensagem do WhatsApp (com *negrito* no estilo do app). */
@@ -10,13 +11,14 @@ function buildMessage(o: Order): string {
   const lines = [
     `*Novo pedido #${o.number}* 🍽️`,
     '',
-    ...o.items.map((it) => `${it.quantity}x ${it.name} — ${formatPrice(it.price * it.quantity)}`),
+    ...o.items.map((it) => `${it.quantity}x ${it.name} — ${formatPrice(it.price * it.quantity)}${itemDetail(it) ? `\n   _${itemDetail(it)}_` : ''}`),
     '',
     `Subtotal: ${formatPrice(o.subtotal)}`,
     `Frete: ${o.deliveryFee > 0 ? formatPrice(o.deliveryFee) : 'Grátis'}`,
   ];
   if (o.discount) lines.push(`Desconto: -${formatPrice(o.discount)}`);
   if (o.coupons?.length) lines.push(`Cupons: ${o.coupons.join(', ')}`);
+  if (o.pointsDiscount) lines.push(`Pratello Pontos: -${formatPrice(o.pointsDiscount)}`);
   lines.push(`*Total: ${formatPrice(o.total)}*`, '', `👤 ${o.customerName}${o.phone ? ` · 📞 ${o.phone}` : ''}`);
   if (o.location.mode === 'delivery') {
     const a = o.location.address;
@@ -36,9 +38,11 @@ function buildMessage(o: Order): string {
 /** Renderiza *negrito* como no WhatsApp. */
 const Rich = ({ text }: { text: string }) => (
   <>
-    {text.split(/(\*[^*]+\*|https?:\/\/\S+)/g).map((part, i) =>
+    {text.split(/(\*[^*]+\*|_[^_\n]+_|https?:\/\/\S+)/g).map((part, i) =>
       part.startsWith('*') && part.endsWith('*') ? (
         <b key={i}>{part.slice(1, -1)}</b>
+      ) : part.length > 2 && part.startsWith('_') && part.endsWith('_') ? (
+        <i key={i}>{part.slice(1, -1)}</i>
       ) : /^https?:\/\//.test(part) ? (
         <a key={i} href={part} target="_blank" rel="noreferrer" className="text-sky-700 underline">
           {part.includes('maps.google') ? 'Abrir no mapa' : part}

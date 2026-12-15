@@ -2,6 +2,7 @@ import { Armchair, Bike, ChevronRight, MapPin, Minus, Plus, ShoppingBag, Ticket,
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import type { Order } from '../types';
+import { itemDetail } from '../utils/extras';
 import { formatLocation, formatPrice, formatTime } from '../utils/format';
 import ProductImage from './ProductImage';
 import { Button, StatusBadge } from './ui';
@@ -60,27 +61,28 @@ export default function Cart({ onClose, onChangeLocation, myOrders }: CartProps)
           </div>
         ) : (
           <ul className="space-y-4">
-            {cartLines.map(({ product, quantity }) => (
-              <li key={product.id} className="flex gap-3">
+            {cartLines.map(({ key, product, quantity, extras, removed, unitPrice }) => (
+              <li key={key} className="flex gap-3">
                 <ProductImage src={product.image} alt={product.name} className="h-16 w-16 shrink-0 rounded-xl" />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-start justify-between gap-2">
                     <p className="truncate text-sm font-semibold text-zinc-900">{product.name}</p>
-                    <button onClick={() => removeFromCart(product.id)} className="text-zinc-400 hover:text-red-500" aria-label={`Remover ${product.name}`}>
+                    <button onClick={() => removeFromCart(key)} className="text-zinc-400 hover:text-red-500" aria-label={`Remover ${product.name}`}>
                       <Trash2 size={16} />
                     </button>
                   </div>
+                  {itemDetail({ extras, removed }) && <p className="text-xs text-zinc-500">{itemDetail({ extras, removed })}</p>}
                   <div className="mt-2 flex items-center justify-between">
                     <div className="flex items-center rounded-lg border border-zinc-200">
-                      <button onClick={() => changeQuantity(product.id, -1)} className="p-1.5 text-zinc-600 hover:bg-zinc-100" aria-label="Diminuir">
+                      <button onClick={() => changeQuantity(key, -1)} className="p-1.5 text-zinc-600 hover:bg-zinc-100" aria-label="Diminuir">
                         <Minus size={14} />
                       </button>
                       <span className="w-7 text-center text-sm font-semibold">{quantity}</span>
-                      <button onClick={() => changeQuantity(product.id, 1)} className="p-1.5 text-zinc-600 hover:bg-zinc-100" aria-label="Aumentar">
+                      <button onClick={() => changeQuantity(key, 1)} className="p-1.5 text-zinc-600 hover:bg-zinc-100" aria-label="Aumentar">
                         <Plus size={14} />
                       </button>
                     </div>
-                    <span className="text-sm font-bold text-zinc-900">{formatPrice(product.price * quantity)}</span>
+                    <span className="text-sm font-bold text-zinc-900">{formatPrice(unitPrice * quantity)}</span>
                   </div>
                 </div>
               </li>

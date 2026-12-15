@@ -6,6 +6,7 @@
 import { FREE_DELIVERY_FROM } from '../data/mockData';
 import type { PaymentMethod, ShippingId } from '../types';
 import { formatPrice } from './format';
+import { pointsRedemption } from './loyalty';
 
 /** Mesa = salão; delivery = entrega pelo app; whatsapp = entrega com pedido enviado pelo WhatsApp. */
 export type CheckoutMode = 'mesa' | 'delivery' | 'whatsapp';
@@ -97,6 +98,8 @@ export interface CheckoutInput extends CouponContext {
   cep: string;
   shipping: ShippingId;
   couponCodes: string[];
+  /** Saldo de Pratello Pontos a usar (0 = não usar). */
+  pointsBalance?: number;
 }
 
 export interface CheckoutSummary {
@@ -106,6 +109,8 @@ export interface CheckoutSummary {
   shippingFee: number;
   shippingDiscount: number;
   discount: number;
+  pointsUsed: number;
+  pointsDiscount: number;
   total: number;
   /** Total economizado (cupons + frete grátis por valor mínimo). */
   savings: number;
@@ -135,7 +140,8 @@ export function computeCheckout(i: CheckoutInput): CheckoutSummary {
   const shippingCoupon = applied.find((c) => c.kind === 'frete');
   const discount = productCoupon ? couponValue(productCoupon, i.subtotal) : 0;
   const shippingDiscount = shippingCoupon ? couponValue(shippingCoupon, shippingFee) : 0;
-  const total = Math.max(0, Math.round((i.subtotal - discount + shippingFee - shippingDiscount) * 100) / 100);
+  const points = pointsRedemption(i.pointsBalance ?? 0, i.subtotal - discount);
+  const total = Math.max(0, Math.round((i.subtotal - discount - points.discount + shippingFee - shippingDiscount) * 100) / 100);
   const freeByMin = option?.freeByMinimum ? shippingOptions(km, 0)[0].fee : 0;
 
   return {
@@ -145,8 +151,10 @@ export function computeCheckout(i: CheckoutInput): CheckoutSummary {
     shippingFee,
     shippingDiscount,
     discount,
+    pointsUsed: points.points,
+    pointsDiscount: points.discount,
     total,
-    savings: discount + shippingDiscount + freeByMin,
+    savings: discount + points.discount + shippingDiscount + freeByMin,
     applied,
     invalid,
   };

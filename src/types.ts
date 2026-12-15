@@ -32,6 +32,12 @@ export interface VisualCategory {
   color: string;
 }
 
+/** Adicional pago que o cliente pode escolher no prato (ex.: bacon extra). */
+export interface Extra {
+  name: string;
+  price: number;
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -46,6 +52,8 @@ export interface Product {
   available: boolean;
   popular: boolean;
   ingredients: string[];
+  /** Adicionais do prato. Sem este campo, valem os adicionais padrão da categoria. */
+  extras?: Extra[];
 }
 
 export type Role = 'admin' | 'funcionario';
@@ -117,8 +125,12 @@ export type OrderStatus = 'pendente' | 'preparo' | 'pronto' | 'entregue';
 export interface OrderItem {
   productId: string;
   name: string;
+  /** Preço unitário já com os adicionais. */
   price: number;
   quantity: number;
+  extras?: Extra[];
+  /** Ingredientes que o cliente pediu para tirar. */
+  removed?: string[];
 }
 
 export interface Order {
@@ -146,13 +158,21 @@ export interface Order {
   /** Avaliação do cliente (1 a 5 estrelas) depois da entrega. */
   rating?: number;
   ratedAt?: number;
+  /** Pratello Pontos usados como desconto neste pedido. */
+  pointsUsed?: number;
+  pointsDiscount?: number;
   createdAt: number;
   updatedAt: number;
 }
 
 export interface CartItem {
+  /** Produto + adicionais + retiradas: o mesmo prato com opções diferentes vira outra linha. */
+  key?: string;
   productId: string;
   quantity: number;
+  /** Nomes dos adicionais escolhidos. */
+  extras?: string[];
+  removed?: string[];
 }
 
 export type Session =

@@ -4,13 +4,15 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import { AppProvider } from './context/AppContext';
 import './index.css';
+import { initPwa } from './utils/pwa';
 import { initTheme } from './utils/theme';
 
 initTheme();
+initPwa();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
+    <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, '')}>
       <AppProvider>
         <App />
       </AppProvider>

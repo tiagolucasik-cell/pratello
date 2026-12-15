@@ -3,6 +3,8 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import LocationForm, { TableSelect, draftToLocation, toDraft, type LocationDraft } from '../components/LocationForm';
 import Logo from '../components/Logo';
+import PhoneAccessButton, { InstallButton } from '../components/PhoneAccess';
+import ThemeToggle from '../components/ThemeToggle';
 import { Button, Field, Input } from '../components/ui';
 import { useApp } from '../context/AppContext';
 import { LOGIN_HERO_IMAGE } from '../data/mockData';
@@ -123,6 +125,11 @@ export default function Login() {
           </div>
           <h2 className="text-3xl font-bold text-zinc-900">Bem-vindo ao Pratello</h2>
           <p className="mt-1 text-zinc-600">Acesse o cardápio ou entre na área da equipe.</p>
+          <div className="mt-4 flex flex-wrap items-center gap-2">
+            <PhoneAccessButton />
+            <InstallButton />
+            <ThemeToggle label />
+          </div>
 
           <div className="mt-8 grid grid-cols-2 gap-1 rounded-xl bg-zinc-200/70 p-1" role="tablist">
             {(

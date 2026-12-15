@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { DELIVERY_FEE, FREE_DELIVERY_FROM, categories, createSeedOrders, seedCustomers, seedProducts, seedUsers, visualCategories } from '../data/mockData';
-import type { Address, CartItem, Category, Customer, Order, TableSession, OrderChannel, Payment, Product, ServiceLocation, Session, ShippingId, StaffUser, VisualCategory } from '../types';
+import type { Address, CartItem, Extra, Category, Customer, Order, TableSession, OrderChannel, Payment, Product, ServiceLocation, Session, ShippingId, StaffUser, VisualCategory } from '../types';
 import { computeCheckout, type CheckoutSummary } from '../utils/checkout';
+import { cartKey, extrasFor } from '../utils/extras';
+import { pointsFor, type PointsInfo } from '../utils/loyalty';
 import { joinTable, leaveTables, seedTablesFrom } from '../utils/tables';
 import { STATUS_FLOW, newDeliveryCode, sameAddress, uid } from '../utils/format';
 
@@ -14,6 +16,7 @@ const KEYS = {
   orders: 'pratello:v2:orders',
   customers: 'pratello:v2:customers',
   tables: 'pratello:v2:tables',
+  favorites: 'pratello:v2:favorites',
   session: 'pratello:v2:session', // sessionStorage: cada aba tem seu próprio login (cliente numa aba, cozinha na outra)
   cart: 'pratello:v2:cart',
 } as const;
@@ -91,8 +94,18 @@ function useTabState<T>(key: string, initial: T) {
 /* ---------- Contexto ---------- */
 
 export interface CartLine {
+  key: string;
   product: Product;
   quantity: number;
+  extras: Extra[];
+  removed: string[];
+  /** Preço do prato com os adicionais. */
+  unitPrice: number;
+}
+
+export interface ItemOptions {
+  extras?: string[];
+  removed?: string[];
 }
 
 export type ProductInput = Omit<Product, 'id'> & { id?: string };
@@ -110,6 +123,8 @@ export interface CheckoutDetails {
   couponCodes: string[];
   /** Código da mesa, para entrar numa mesa já aberta por outra pessoa do grupo. */
   tableCode?: string;
+  /** Trocar Pratello Pontos por desconto. */
+  usePoints?: boolean;
 }
 
 interface AppContextValue {
@@ -143,9 +158,16 @@ interface AppContextValue {
   subtotal: number;
   deliveryFee: number;
   cartTotal: number;
-  addToCart: (productId: string, quantity?: number) => void;
-  changeQuantity: (productId: string, delta: number) => void;
-  removeFromCart: (productId: string) => void;
+  addToCart: (productId: string, quantity?: number, options?: ItemOptions) => void;
+  /** `key` da linha do carrinho (CartLine.key). */
+  changeQuantity: (key: string, delta: number) => void;
+  removeFromCart: (key: string) => void;
+
+  /** Pratos favoritos do cliente logado. */
+  favorites: string[];
+  toggleFavorite: (productId: string) => void;
+  /** Pratello Pontos do cliente com conta (null para convidado e equipe). */
+  points: PointsInfo | null;
   /** Devolve o pedido criado ou a mensagem de erro. */
   placeOrder: (details: CheckoutDetails) => Order | string;
 
@@ -173,6 +195,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [orders, setOrders] = useSharedState<Order[]>(KEYS.orders, createSeedOrders);
   const [customers, setCustomers] = useSharedState<Customer[]>(KEYS.customers, () => seedCustomers);
   const [tables, setTables] = useSharedState<TableSession[]>(KEYS.tables, () => seedTablesFrom(orders));
+  const [favoritesByClient, setFavoritesByClient] = useSharedState<Record<string, string[]>>(KEYS.favorites, () => ({}));
   const [session, setSession] = useTabState<Session | null>(KEYS.session, null);
   const [cart, setCart] = useTabState<CartItem[]>(KEYS.cart, []);
 
@@ -319,43 +342,68 @@ export function AppProvider({ children }: { children: ReactNode }) {
     () =>
       cart.flatMap((ci) => {
         const product = products.find((p) => p.id === ci.productId);
-        return product && product.available ? [{ product, quantity: ci.quantity }] : [];
+        if (!product || !product.available) return [];
+        const offered = extrasFor(product);
+        const extras = (ci.extras ?? []).flatMap((n) => offered.filter((e) => e.name === n));
+        const removed = (ci.removed ?? []).filter((r) => product.ingredients.includes(r));
+        const unitPrice = Math.round((product.price + extras.reduce((s, e) => s + e.price, 0)) * 100) / 100;
+        return [{ key: ci.key ?? ci.productId, product, quantity: ci.quantity, extras, removed, unitPrice }];
       }),
     [cart, products],
   );
   const cartCount = cartLines.reduce((s, l) => s + l.quantity, 0);
-  const subtotal = Math.round(cartLines.reduce((s, l) => s + l.quantity * l.product.price, 0) * 100) / 100;
+  const subtotal = Math.round(cartLines.reduce((s, l) => s + l.quantity * l.unitPrice, 0) * 100) / 100;
   const isDelivery = session?.type === 'cliente' && session.location.mode === 'delivery';
   const deliveryFee = isDelivery && subtotal > 0 && subtotal < FREE_DELIVERY_FROM ? DELIVERY_FEE : 0;
   const cartTotal = subtotal + deliveryFee;
 
   const addToCart = useCallback(
-    (productId: string, quantity = 1) =>
+    (productId: string, quantity = 1, options: ItemOptions = {}) => {
+      const extras = options.extras ?? [];
+      const removed = options.removed ?? [];
+      const key = extras.length || removed.length ? cartKey(productId, extras, removed) : productId;
       setCart((prev) =>
-        prev.some((c) => c.productId === productId)
-          ? prev.map((c) => (c.productId === productId ? { ...c, quantity: c.quantity + quantity } : c))
-          : [...prev, { productId, quantity }],
-      ),
+        prev.some((c) => (c.key ?? c.productId) === key)
+          ? prev.map((c) => ((c.key ?? c.productId) === key ? { ...c, quantity: c.quantity + quantity } : c))
+          : [...prev, { key, productId, quantity, extras, removed }],
+      );
+    },
     [setCart],
   );
 
   const changeQuantity = useCallback(
-    (productId: string, delta: number) =>
+    (key: string, delta: number) =>
       setCart((prev) =>
         prev
-          .map((c) => (c.productId === productId ? { ...c, quantity: c.quantity + delta } : c))
+          .map((c) => ((c.key ?? c.productId) === key ? { ...c, quantity: c.quantity + delta } : c))
           .filter((c) => c.quantity > 0),
       ),
     [setCart],
   );
 
   const removeFromCart = useCallback(
-    (productId: string) => setCart((prev) => prev.filter((c) => c.productId !== productId)),
+    (key: string) => setCart((prev) => prev.filter((c) => (c.key ?? c.productId) !== key)),
     [setCart],
   );
 
+  /* Favoritos e pontos (por cliente) */
+  const clientId = session?.type === 'cliente' ? session.clientId : '';
+  const favorites = useMemo(() => (clientId ? favoritesByClient[clientId] ?? [] : []), [clientId, favoritesByClient]);
+  const toggleFavorite = useCallback(
+    (productId: string) => {
+      if (!clientId) return;
+      setFavoritesByClient((prev) => {
+        const cur = prev[clientId] ?? [];
+        return { ...prev, [clientId]: cur.includes(productId) ? cur.filter((x) => x !== productId) : [...cur, productId] };
+      });
+    },
+    [clientId, setFavoritesByClient],
+  );
+  const hasAccount = session?.type === 'cliente' && !session.guest;
+  const points = useMemo(() => (hasAccount ? pointsFor(orders, clientId) : null), [hasAccount, orders, clientId]);
+
   const placeOrder = useCallback(
-    ({ location, channel, phone, notes, payment: { pixPaid, ...payment }, shipping, couponCodes, tableCode }: CheckoutDetails) => {
+    ({ location, channel, phone, notes, payment: { pixPaid, ...payment }, shipping, couponCodes, tableCode, usePoints }: CheckoutDetails) => {
       if (session?.type !== 'cliente' || cartLines.length === 0) return 'Seu carrinho está vazio.';
       const tableErr = claimLocation(location, { clientId: session.clientId, name: session.name }, tableCode);
       if (tableErr) return tableErr;
@@ -366,6 +414,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         cep: location.mode === 'delivery' ? location.address.cep : '',
         shipping,
         couponCodes,
+        pointsBalance: usePoints && !session.guest ? pointsFor(orders, session.clientId).balance : 0,
       });
       const now = Date.now();
       const order: Order = {
@@ -375,17 +424,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
         customerName: session.name,
         phone: phone.trim(),
         location,
-        items: cartLines.map(({ product, quantity }) => ({
+        items: cartLines.map(({ product, quantity, extras, removed, unitPrice }) => ({
           productId: product.id,
           name: product.name,
-          price: product.price,
+          price: unitPrice,
           quantity,
+          ...(extras.length ? { extras } : {}),
+          ...(removed.length ? { removed } : {}),
         })),
         notes: notes.trim(),
         subtotal,
         deliveryFee: Math.round((summary.shippingFee - summary.shippingDiscount) * 100) / 100,
         discount: summary.discount,
         coupons: summary.applied.map((c) => c.code),
+        ...(summary.pointsUsed ? { pointsUsed: summary.pointsUsed, pointsDiscount: summary.pointsDiscount } : {}),
         channel,
         shipping: location.mode === 'delivery' ? shipping : undefined,
         total: summary.total,
@@ -539,6 +591,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     addToCart,
     changeQuantity,
     removeFromCart,
+    favorites,
+    toggleFavorite,
+    points,
     placeOrder,
     advanceOrder,
     deliverOrder,

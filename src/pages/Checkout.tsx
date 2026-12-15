@@ -1,4 +1,4 @@
-import { AlertCircle, Armchair, ArrowLeft, Bike, Check, ChevronRight, MapPin, MessageCircle, PiggyBank, ShoppingBag, Ticket, Truck, X, Zap } from 'lucide-react';
+import { AlertCircle, Armchair, ArrowLeft, Bike, Check, ChevronRight, Coins, MapPin, MessageCircle, PiggyBank, ShoppingBag, Ticket, Truck, X, Zap } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { draftToLocation, toDraft, AddressFields, TableSelect } from '../components/LocationForm';
@@ -11,7 +11,9 @@ import { useApp } from '../context/AppContext';
 import { FREE_DELIVERY_FROM } from '../data/mockData';
 import type { Address, ShippingId } from '../types';
 import { COUPONS, computeCheckout, couponProblem, findCoupon, type CheckoutMode, type Coupon } from '../utils/checkout';
+import { itemDetail } from '../utils/extras';
 import { formatPrice } from '../utils/format';
+import { REDEEM_STEP, REDEEM_VALUE } from '../utils/loyalty';
 
 const MODES: { id: CheckoutMode; label: string; sub: string; icon: typeof Bike }[] = [
   { id: 'mesa', label: 'Na mesa', sub: 'Receba no salão', icon: Armchair },
@@ -48,7 +50,7 @@ function Section({ title, icon, action, children }: { title: string; icon: React
 }
 
 export default function Checkout() {
-  const { session, cartLines, subtotal, placeOrder, savedAddresses, forgetAddress } = useApp();
+  const { session, cartLines, subtotal, placeOrder, savedAddresses, forgetAddress, points } = useApp();
   const navigate = useNavigate();
   const client = session?.type === 'cliente' ? session : null;
   const initial = toDraft(client?.location);
@@ -64,11 +66,13 @@ export default function Checkout() {
   const [payment, setPayment] = useState<PaymentDraft>(emptyPayment);
   const [notes, setNotes] = useState('');
   const [couponsOpen, setCouponsOpen] = useState(false);
+  const [usePoints, setUsePoints] = useState(false);
   const [error, setError] = useState('');
 
   const summary = useMemo(
-    () => computeCheckout({ subtotal, mode, payment: payment.method, cep: address.cep, shipping, couponCodes }),
-    [subtotal, mode, payment.method, address.cep, shipping, couponCodes],
+    () =>
+      computeCheckout({ subtotal, mode, payment: payment.method, cep: address.cep, shipping, couponCodes, pointsBalance: usePoints ? points?.balance ?? 0 : 0 }),
+    [subtotal, mode, payment.method, address.cep, shipping, couponCodes, usePoints, points],
   );
 
   const ctx = { subtotal, mode, payment: payment.method };
@@ -103,6 +107,7 @@ export default function Checkout() {
       shipping,
       couponCodes,
       tableCode: mode === 'mesa' ? tableCode : undefined,
+      usePoints,
     });
     if (typeof order === 'string') return setError(order);
     if (mode === 'whatsapp') navigate(`/pedido-whatsapp/${order.id}`);
@@ -140,6 +145,7 @@ export default function Checkout() {
       )}
       {summary.shippingDiscount > 0 && <Row label={`Cupom de frete (${appliedShipping?.code})`} value={`- ${formatPrice(summary.shippingDiscount)}`} accent />}
       {summary.discount > 0 && <Row label={`Cupom de desconto (${appliedProduct?.code})`} value={`- ${formatPrice(summary.discount)}`} accent />}
+      {summary.pointsDiscount > 0 && <Row label={`Pratello Pontos (${summary.pointsUsed} pts)`} value={`- ${formatPrice(summary.pointsDiscount)}`} accent />}
       <div className="flex items-baseline justify-between border-t border-zinc-100 pt-3">
         <span className="font-semibold text-zinc-900">Total</span>
         <span className="text-2xl font-extrabold text-zinc-900">{formatPrice(summary.total)}</span>
@@ -258,19 +264,20 @@ export default function Checkout() {
             }
           >
             <ul className="divide-y divide-zinc-100">
-              {cartLines.map(({ product, quantity }) => (
-                <li key={product.id} className="flex items-center gap-3 py-3 first:pt-0">
+              {cartLines.map(({ key, product, quantity, extras, removed, unitPrice }) => (
+                <li key={key} className="flex items-center gap-3 py-3 first:pt-0">
                   <ProductImage src={product.image} alt={product.name} className="h-14 w-14 shrink-0 rounded-xl" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-zinc-900">{product.name}</p>
+                    {itemDetail({ extras, removed }) && <p className="truncate text-xs text-zinc-500">{itemDetail({ extras, removed })}</p>}
                     <p className="text-xs text-zinc-500">
-                      {formatPrice(product.price)} <span className="text-zinc-400">× {quantity}</span>
+                      {formatPrice(unitPrice)} <span className="text-zinc-400">× {quantity}</span>
                       {product.originalPrice && product.originalPrice > product.price && (
-                        <span className="ml-1.5 text-zinc-400 line-through">{formatPrice(product.originalPrice)}</span>
+                        <span className="ml-1.5 text-zinc-400 line-through">{formatPrice(product.originalPrice + unitPrice - product.price)}</span>
                       )}
                     </p>
                   </div>
-                  <span className="text-sm font-bold text-zinc-900">{formatPrice(product.price * quantity)}</span>
+                  <span className="text-sm font-bold text-zinc-900">{formatPrice(unitPrice * quantity)}</span>
                 </li>
               ))}
             </ul>
@@ -370,6 +377,42 @@ export default function Checkout() {
             )}
           </section>
 
+          {/* Pratello Pontos */}
+          {points && (
+            <section className="rounded-2xl bg-white p-4 shadow-sm ring-1 ring-zinc-200 sm:p-5">
+              <div className="flex items-center gap-3">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-yellow-400 text-zinc-900">
+                  <Coins size={20} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold text-zinc-900">Pratello Pontos</p>
+                  <p className="text-xs text-zinc-500">
+                    Saldo: <b className="text-zinc-700">{points.balance} pts</b> · cada {REDEEM_STEP} pts = {formatPrice(REDEEM_VALUE)} off
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={usePoints}
+                  aria-label="Usar pontos"
+                  disabled={points.balance < REDEEM_STEP}
+                  onClick={() => setUsePoints((v) => !v)}
+                  className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-40 ${usePoints ? 'bg-yellow-400' : 'bg-zinc-300'}`}
+                >
+                  <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${usePoints ? 'left-5.5' : 'left-0.5'}`} />
+                </button>
+              </div>
+              <p className="mt-2 text-xs text-zinc-500">
+                {points.balance < REDEEM_STEP
+                  ? `Faltam ${REDEEM_STEP - points.balance} pts para o primeiro desconto.`
+                  : usePoints && summary.pointsDiscount > 0
+                    ? `Usando ${summary.pointsUsed} pts = ${formatPrice(summary.pointsDiscount)} de desconto.`
+                    : `Você pode trocar até ${formatPrice(points.redeemable)} neste pedido.`}{' '}
+                Este pedido rende <b className="text-zinc-700">+{Math.floor(summary.total)} pts</b> quando for entregue.
+              </p>
+            </section>
+          )}
+
           {/* Pagamento */}
           <Section title="Forma de pagamento" icon={<PiggyBank size={18} />}>
             <PaymentSelector
@@ -403,7 +446,7 @@ export default function Checkout() {
       </div>
 
       {/* Barra inferior (celular) */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white lg:hidden">
+      <div className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white lg:hidden">
         {error && <p className="bg-red-50 px-4 py-2 text-sm font-medium text-red-600">{error}</p>}
         <div className="flex items-center gap-3 p-3">
           <div className="min-w-0 flex-1 text-right leading-tight">

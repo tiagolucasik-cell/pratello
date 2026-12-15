@@ -6,6 +6,7 @@ import { useApp } from './context/AppContext';
 import Admin from './pages/Admin';
 import Dashboard from './pages/admin/Dashboard';
 import MenuManager from './pages/admin/MenuManager';
+import Reports from './pages/admin/Reports';
 import Settings from './pages/admin/Settings';
 import StaffManager from './pages/admin/StaffManager';
 import Checkout from './pages/Checkout';
@@ -83,6 +84,7 @@ export default function App() {
           }
         >
           <Route index element={<Dashboard />} />
+          <Route path="relatorios" element={<Reports />} />
           <Route path="cardapio" element={<MenuManager />} />
           <Route path="funcionarios" element={<StaffManager />} />
           <Route path="configuracoes" element={<Settings />} />

@@ -1,10 +1,12 @@
-import { ClipboardList, LayoutDashboard, LogOut, RotateCcw, Settings, Users, UtensilsCrossed } from 'lucide-react';
+import { BarChart3, ClipboardList, LayoutDashboard, LogOut, RotateCcw, Settings, Users, UtensilsCrossed } from 'lucide-react';
 import { NavLink, Outlet } from 'react-router-dom';
 import Logo from '../components/Logo';
+import ThemeToggle from '../components/ThemeToggle';
 import { useApp } from '../context/AppContext';
 
 const NAV = [
   { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
+  { to: '/admin/relatorios', label: 'Relatórios', icon: BarChart3, end: false },
   { to: '/admin/cardapio', label: 'Gerenciar Cardápio', icon: UtensilsCrossed, end: false },
   { to: '/admin/funcionarios', label: 'Funcionários', icon: Users, end: false },
   { to: '/admin/configuracoes', label: 'Configurações', icon: Settings, end: false },
@@ -29,9 +31,12 @@ export default function Admin() {
       <aside className="sticky top-0 z-30 bg-zinc-800 lg:h-screen lg:w-64 lg:shrink-0">
         <div className="flex items-center justify-between px-4 py-3 lg:block lg:px-5 lg:py-6">
           <Logo light />
-          <button onClick={logout} className="rounded-lg p-2 text-zinc-300 hover:bg-zinc-700 lg:hidden" aria-label="Sair">
-            <LogOut size={18} />
-          </button>
+          <div className="flex items-center lg:hidden">
+            <ThemeToggle light />
+            <button onClick={logout} className="rounded-lg p-2 text-zinc-300 hover:bg-zinc-700" aria-label="Sair">
+              <LogOut size={18} />
+            </button>
+          </div>
         </div>
         <nav className="scrollbar-none flex gap-1 overflow-x-auto px-3 pb-3 lg:flex-col lg:px-3 lg:pb-0">
           {NAV.map(({ to, label, icon: Icon, end }) => (
@@ -45,6 +50,7 @@ export default function Admin() {
             <p className="text-sm font-semibold text-white">{session?.name}</p>
             <p className="text-xs text-zinc-400">Administrador</p>
           </div>
+          <ThemeToggle light label />
           <button onClick={reset} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-zinc-400 hover:bg-zinc-700/60 hover:text-white">
             <RotateCcw size={16} /> Restaurar dados demo
           </button>

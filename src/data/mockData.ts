@@ -141,7 +141,7 @@ export function createSeedOrders(): Order[] {
     { customerName: 'Gustavo', phone: '', location: mesa(3), items: [line('Yakisoba de Legumes', 1), line('Guioza (6 un.)', 1)], notes: '', payment: { method: 'cartao', cardType: 'credito', needsMachine: false, status: 'pendente' }, status: 'pendente', ago: 2 },
   ];
 
-  return raw.map(({ ago, ...o }, i) => {
+  const today = raw.map(({ ago, ...o }, i) => {
     const createdAt = now - ago * 60_000;
     const subtotal = o.items.reduce((s, it) => s + it.price * it.quantity, 0);
     const deliveryFee = o.location.mode === 'delivery' && subtotal < FREE_DELIVERY_FROM ? DELIVERY_FEE : 0;
@@ -158,4 +158,82 @@ export function createSeedOrders(): Order[] {
       updatedAt: createdAt,
     };
   });
+  return [...createHistory(now), ...today];
+}
+
+/* ---------- Histórico dos últimos 30 dias (relatórios, pontos e "Meus pedidos") ---------- */
+
+const HISTORY_DAYS = 30;
+
+/** Gerador pseudoaleatório com semente: o histórico é sempre o mesmo. */
+function rng(seed: number) {
+  let x = seed;
+  return () => {
+    x = (x * 1103515245 + 12345) % 2147483648;
+    return x / 2147483648;
+  };
+}
+
+const WALK_IN = ['Ana', 'Bruno', 'Carla', 'Diego', 'Fernanda', 'Gabriel', 'Helena', 'Igor', 'Júlia', 'Lucas', 'Mariana', 'Nicolas', 'Olívia', 'Paulo', 'Renata', 'Sofia', 'Thiago', 'Vitória'];
+const PAYMENTS: Order['payment'][] = [
+  { method: 'pix', status: 'pago' },
+  { method: 'cartao', cardType: 'credito', needsMachine: true, status: 'pago' },
+  { method: 'cartao', cardType: 'debito', needsMachine: true, status: 'pago' },
+  { method: 'dinheiro', status: 'pago' },
+];
+
+function createHistory(now: number): Order[] {
+  const rand = rng(42);
+  const pick = <T,>(list: readonly T[]) => list[Math.floor(rand() * list.length)];
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  const out: Order[] = [];
+
+  for (let day = HISTORY_DAYS; day >= 1; day--) {
+    const date = new Date(start.getTime() - day * 86_400_000);
+    const weekend = date.getDay() === 0 || date.getDay() === 5 || date.getDay() === 6;
+    const count = (weekend ? 5 : 2) + Math.floor(rand() * 4);
+    for (let k = 0; k < count; k++) {
+      const hour = pick([12, 12, 13, 13, 19, 20, 20, 21]);
+      const createdAt = date.getTime() + (hour * 60 + Math.floor(rand() * 60)) * 60_000;
+      const customer = rand() < 0.07 ? pick(seedCustomers) : null;
+      const delivery = !!customer || rand() < 0.2;
+      const items: OrderItem[] = [];
+      const lines = 1 + Math.floor(rand() * 3);
+      for (let n = 0; n < lines; n++) {
+        const p = rand() < 0.55 ? pick(seedProducts.filter((x) => x.popular)) : pick(seedProducts);
+        if (items.some((it) => it.productId === p.id)) continue;
+        items.push({ productId: p.id, name: p.name, price: p.price, quantity: rand() < 0.25 ? 2 : 1 });
+      }
+      const subtotal = Math.round(items.reduce((s, it) => s + it.price * it.quantity, 0) * 100) / 100;
+      const deliveryFee = delivery && subtotal < FREE_DELIVERY_FROM ? DELIVERY_FEE : 0;
+      const address = customer?.addresses?.[0] ?? addr('04538-132', 'Rua das Flores', '123', 'Itaim Bibi', '');
+      out.push({
+        id: `h${out.length + 1}`,
+        number: 0,
+        clientId: customer ? customer.id : `hist-${out.length + 1}`,
+        customerName: customer ? customer.name.split(' ')[0] : pick(WALK_IN),
+        phone: customer ? `(${customer.phone.slice(0, 2)}) ${customer.phone.slice(2, 7)}-${customer.phone.slice(7)}` : '',
+        location: delivery ? { mode: 'delivery', address } : mesa(1 + Math.floor(rand() * TABLE_COUNT)),
+        items,
+        notes: '',
+        subtotal,
+        deliveryFee,
+        total: Math.round((subtotal + deliveryFee) * 100) / 100,
+        channel: delivery && rand() < 0.3 ? 'whatsapp' : 'app',
+        payment: pick(PAYMENTS),
+        status: 'entregue',
+        deliveryCode: delivery ? String(1000 + Math.floor(rand() * 9000)) : undefined,
+        rating: rand() < 0.4 ? pick([3, 4, 4, 5, 5, 5]) : undefined,
+        createdAt,
+        updatedAt: createdAt + (25 + Math.floor(rand() * 30)) * 60_000,
+      });
+    }
+  }
+  // números antes dos pedidos de hoje (#101 em diante)
+  out.forEach((o, i) => {
+    o.number = 101 - out.length + i;
+    if (o.rating) o.ratedAt = o.updatedAt + 3_600_000;
+  });
+  return out;
 }

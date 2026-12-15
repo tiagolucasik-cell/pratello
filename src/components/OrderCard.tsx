@@ -1,6 +1,8 @@
-import { Armchair, ArrowRight, Banknote, Bike, Check, Clock, CreditCard, KeyRound, Map, MessageCircle, MessageSquareText, Phone, QrCode, Star, Ticket, User, Zap } from 'lucide-react';
+import { Armchair, ArrowRight, Banknote, Bike, Check, ChefHat, Clock, CreditCard, KeyRound, Map, MessageCircle, MessageSquareText, Phone, Printer, QrCode, Star, Ticket, User, Zap } from 'lucide-react';
 import { useState } from 'react';
+import { useApp } from '../context/AppContext';
 import type { Order } from '../types';
+import { printOrder } from '../utils/print';
 import { NEXT_ACTION_LABEL, formatPayment, formatPrice, formatTime, minutesSince } from '../utils/format';
 import { DeliveryCodeModal } from './DeliveryCode';
 import DeliveryMapModal from './DeliveryMapModal';
@@ -14,9 +16,21 @@ interface Props {
   onMarkPaid: () => void;
   /** Conclui a entrega conferindo o código; devolve false se o código estiver errado. */
   onDeliver: (code: string) => boolean;
+  /** Pedido que acabou de chegar: pisca para chamar atenção. */
+  isNew?: boolean;
 }
 
-export default function OrderCard({ order, onAdvance, onMarkPaid, onDeliver }: Props) {
+/** Tempo de preparo previsto: o prato mais demorado do pedido. */
+export function prepMinutesFor(order: Order, prepById: (id: string) => number | undefined): number {
+  return Math.max(10, ...order.items.map((it) => prepById(it.productId) ?? 15));
+}
+
+export default function OrderCard({ order, onAdvance, onMarkPaid, onDeliver, isNew }: Props) {
+  const { products } = useApp();
+  const prep = prepMinutesFor(order, (id) => products.find((p) => p.id === id)?.prepTime);
+  // em preparo, updatedAt = quando o preparo começou
+  const cooking = order.status === 'preparo' ? minutesSince(order.updatedAt) : 0;
+  const overdue = order.status === 'preparo' && cooking > prep;
   const [showMap, setShowMap] = useState(false);
   const [askCode, setAskCode] = useState(false);
   const needsCode = order.status === 'pronto' && !!order.deliveryCode;
@@ -30,10 +44,21 @@ export default function OrderCard({ order, onAdvance, onMarkPaid, onDeliver }: P
   const paid = order.payment.status === 'pago';
 
   return (
-    <article className="rounded-xl border border-zinc-200 bg-white p-4 shadow-sm">
+    <article data-order={order.number} className={`rounded-xl border border-zinc-200 bg-white p-4 shadow-sm ${isNew ? 'new-order ring-2 ring-yellow-400' : ''}`}>
       <header className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-lg font-extrabold text-zinc-900">#{order.number}</p>
+          <p className="flex items-center gap-1.5 text-lg font-extrabold text-zinc-900">
+            #{order.number}
+            {isNew && <span className="rounded bg-yellow-400 px-1.5 py-0.5 text-[10px] font-bold uppercase text-zinc-900">Novo</span>}
+            <button
+              onClick={() => printOrder(order)}
+              className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+              title="Imprimir comanda"
+              aria-label={`Imprimir comanda do pedido ${order.number}`}
+            >
+              <Printer size={15} />
+            </button>
+          </p>
           <p className="flex items-center gap-1 truncate text-sm text-zinc-600">
             <User size={14} className="shrink-0" /> {order.customerName}
           </p>
@@ -94,12 +119,33 @@ export default function OrderCard({ order, onAdvance, onMarkPaid, onDeliver }: P
       )}
 
       <ul className="mt-3 space-y-1 border-t border-zinc-100 pt-3 text-sm">
-        {order.items.map((it) => (
-          <li key={it.productId} className="text-zinc-700">
+        {order.items.map((it, i) => (
+          <li key={i} className="text-zinc-700">
             <b className="text-zinc-900">{it.quantity}x</b> {it.name}
+            {it.extras?.length ? <span className="block pl-5 text-xs font-semibold text-green-700">+ {it.extras.map((e) => e.name).join(', ')}</span> : null}
+            {it.removed?.length ? <span className="block pl-5 text-xs font-semibold text-red-600">SEM {it.removed.join(', ').toUpperCase()}</span> : null}
           </li>
         ))}
       </ul>
+
+      {order.status === 'pendente' && (
+        <p className="mt-2 flex items-center gap-1.5 text-xs text-zinc-500">
+          <ChefHat size={13} /> Preparo previsto: <b className="text-zinc-700">{prep} min</b>
+        </p>
+      )}
+      {order.status === 'preparo' && (
+        <div className="mt-3" data-prep>
+          <p className={`flex items-center justify-between text-xs font-semibold ${overdue ? 'text-red-600' : 'text-zinc-600'}`}>
+            <span className="flex items-center gap-1.5">
+              <ChefHat size={13} /> {overdue ? `Atrasado ${cooking - prep} min` : `Preparo: ${cooking} de ${prep} min`}
+            </span>
+            <span>pronto às {formatTime(order.updatedAt + prep * 60_000)}</span>
+          </p>
+          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-zinc-100">
+            <div className={`h-full rounded-full ${overdue ? 'bg-red-500' : 'bg-yellow-400'}`} style={{ width: `${Math.min(100, (cooking / prep) * 100)}%` }} />
+          </div>
+        </div>
+      )}
 
       {order.rating && (
         <p className="mt-2 flex items-center gap-1 text-xs font-semibold text-zinc-600" aria-label={`Cliente avaliou com ${order.rating} estrelas`}>

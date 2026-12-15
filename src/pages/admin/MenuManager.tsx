@@ -5,6 +5,7 @@ import ProductImage from '../../components/ProductImage';
 import { Button, Field, Input, Select, Textarea } from '../../components/ui';
 import { useApp, type ProductInput } from '../../context/AppContext';
 import type { CategoryId, Product, TagId } from '../../types';
+import { extrasFor, formatExtras, parseExtras } from '../../utils/extras';
 import { discountPercent, formatPrice, parsePrice } from '../../utils/format';
 
 interface FormState {
@@ -18,6 +19,8 @@ interface FormState {
   tags: TagId[];
   image: string;
   ingredients: string;
+  /** "Bacon: 4; Ovo: 2,50" — em branco usa os adicionais padrão da categoria. */
+  extras: string;
   available: boolean;
   popular: boolean;
 }
@@ -32,6 +35,7 @@ const emptyForm: FormState = {
   tags: [],
   image: '',
   ingredients: '',
+  extras: '',
   available: true,
   popular: false,
 };
@@ -44,6 +48,7 @@ const toForm = (p: Product): FormState => ({
   originalPrice: money(p.originalPrice),
   prepTime: String(p.prepTime),
   ingredients: p.ingredients.join(', '),
+  extras: p.extras ? formatExtras(p.extras) : '',
 });
 
 export default function MenuManager() {
@@ -79,6 +84,8 @@ export default function MenuManager() {
     if (original !== undefined && (!Number.isFinite(original) || original <= price))
       return setError('O preço "de" (promoção) deve ser maior que o preço atual.');
     if (!Number.isInteger(prepTime) || prepTime <= 0) return setError('Informe o tempo de preparo em minutos.');
+    const extras = form.extras.trim() ? parseExtras(form.extras) : undefined;
+    if (typeof extras === 'string') return setError(extras);
     const input: ProductInput = {
       id: form.id,
       name: form.name.trim(),
@@ -95,6 +102,7 @@ export default function MenuManager() {
         .filter(Boolean),
       available: form.available,
       popular: form.popular,
+      extras,
     };
     saveProduct(input);
     setForm(null);
@@ -238,6 +246,13 @@ export default function MenuManager() {
             </Field>
             <Field label="Ingredientes" hint="Separados por vírgula — usados na busca do cliente.">
               <Input value={form.ingredients} onChange={(e) => set('ingredients', e.target.value)} placeholder="queijo, tomate, manjericão" />
+            </Field>
+            <Field label="Adicionais" hint="Nome: preço, separados por ponto e vírgula. Em branco = adicionais padrão da categoria (mostrados no exemplo).">
+              <Input
+                value={form.extras}
+                onChange={(e) => set('extras', e.target.value)}
+                placeholder={formatExtras(extrasFor({ category: form.category } as Product))}
+              />
             </Field>
             <div className="flex flex-wrap gap-6">
               <label className="flex items-center gap-2 text-sm text-zinc-700">

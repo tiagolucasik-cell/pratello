@@ -64,10 +64,48 @@ export function setAccent(id: AccentId) {
   applyAccent(id);
 }
 
+/* ---------- Modo escuro ---------- */
+
+const DARK_KEY = 'pratello:dark';
+const listeners = new Set<(dark: boolean) => void>();
+
+export function isDark(): boolean {
+  try {
+    return localStorage.getItem(DARK_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function applyDark(dark: boolean) {
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#09090b' : '#18181b');
+  listeners.forEach((fn) => fn(dark));
+}
+
+export function setDark(dark: boolean) {
+  try {
+    localStorage.setItem(DARK_KEY, dark ? '1' : '0');
+  } catch {
+    /* só nesta aba */
+  }
+  applyDark(dark);
+}
+
+/** Avisa quando o modo muda (nesta ou em outra aba). */
+export function onDarkChange(fn: (dark: boolean) => void) {
+  listeners.add(fn);
+  return () => {
+    listeners.delete(fn);
+  };
+}
+
 /** Chamar uma vez antes de renderizar o app. */
 export function initTheme() {
   applyAccent(getAccent());
+  applyDark(isDark());
   window.addEventListener('storage', (e) => {
     if (e.key === KEY) applyAccent(findAccent(e.newValue).id);
+    if (e.key === DARK_KEY) applyDark(e.newValue === '1');
   });
 }

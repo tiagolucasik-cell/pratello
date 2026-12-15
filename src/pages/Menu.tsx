@@ -1,4 +1,4 @@
-import { Armchair, Bike, CheckCircle2, ChevronDown, ChevronRight, Lock, LogOut, Receipt, Search, ShoppingBag, Sparkles, User, X } from 'lucide-react';
+import { Armchair, Bike, CheckCircle2, ChevronDown, ChevronRight, Heart, Lock, LogOut, Receipt, Search, ShoppingBag, Sparkles, User, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Cart from '../components/Cart';
@@ -9,17 +9,18 @@ import Logo from '../components/Logo';
 import Modal from '../components/Modal';
 import ProductCard from '../components/ProductCard';
 import ProductModal from '../components/ProductModal';
+import ThemeToggle from '../components/ThemeToggle';
 import { Button } from '../components/ui';
 import { useApp } from '../context/AppContext';
 import type { CategoryId, Order, Product, TagId } from '../types';
 import { discountPercent, formatLocation, formatPrice, STATUS_STEP, trackingLabel } from '../utils/format';
 
-type Chip = 'todos' | 'populares' | CategoryId;
+type Chip = 'todos' | 'populares' | 'favoritos' | CategoryId;
 
 const normalize = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 export default function Menu() {
-  const { products, categories, visualCategories, session, logout, addToCart, updateLocation, cartLines, cartCount, subtotal, orders, tables } = useApp();
+  const { products, categories, visualCategories, session, logout, addToCart, updateLocation, cartLines, cartCount, subtotal, orders, tables, favorites, toggleFavorite } = useApp();
   const [chip, setChip] = useState<Chip>('todos');
   const [tag, setTag] = useState<TagId | null>(null);
   const [query, setQuery] = useState('');
@@ -41,22 +42,26 @@ export default function Menu() {
   const chips: { id: Chip; label: string }[] = [
     { id: 'todos', label: 'Todos' },
     { id: 'populares', label: 'Mais Pedidos' },
+    { id: 'favoritos', label: `Favoritos${favorites.length ? ` (${favorites.length})` : ''}` },
     ...categories.map((c) => ({ id: c.id as Chip, label: c.name })),
   ];
 
   const available = useMemo(() => products.filter((p) => p.available), [products]);
 
+  // esgotados continuam no cardápio (marcados), no fim da lista
   const visible = useMemo(() => {
     const q = normalize(query.trim());
-    return available.filter((p) => {
+    const ordered = [...available, ...products.filter((p) => !p.available)];
+    return ordered.filter((p) => {
       if (chip === 'populares' && !p.popular) return false;
-      if (chip !== 'todos' && chip !== 'populares' && p.category !== chip) return false;
+      if (chip === 'favoritos' && !favorites.includes(p.id)) return false;
+      if (chip !== 'todos' && chip !== 'populares' && chip !== 'favoritos' && p.category !== chip) return false;
       if (tag === 'promocoes' ? discountPercent(p.price, p.originalPrice) === 0 && !p.tags.includes('promocoes') : tag && !p.tags.includes(tag))
         return false;
       if (!q) return true;
       return [p.name, p.description, ...p.ingredients].some((t) => normalize(t).includes(q));
     });
-  }, [available, chip, tag, query]);
+  }, [available, products, chip, tag, query, favorites]);
 
   const featured = useMemo(
     () =>
@@ -70,7 +75,7 @@ export default function Menu() {
   const activeOrders = useMemo(() => myOrders.filter((o) => o.status !== 'entregue').sort((a, b) => b.createdAt - a.createdAt), [myOrders]);
   const liveOrder = activeOrders[0];
 
-  const qtyInCart = (id: string) => cartLines.find((l) => l.product.id === id)?.quantity ?? 0;
+  const qtyInCart = (id: string) => cartLines.filter((l) => l.product.id === id).reduce((s, l) => s + l.quantity, 0);
 
   const scrollToGrid = () => gridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
@@ -171,6 +176,7 @@ export default function Menu() {
                 </span>
               )}
             </Link>
+            <ThemeToggle />
             <div className="hidden items-center gap-2 rounded-xl bg-zinc-100 px-3 py-2 lg:flex">
               <User size={16} className="text-zinc-500" />
               <p className="text-sm font-semibold text-zinc-900">{client?.name}</p>
@@ -261,12 +267,27 @@ export default function Menu() {
 
             {visible.length === 0 ? (
               <div className="mt-6 rounded-2xl border border-dashed border-zinc-300 bg-white p-10 text-center text-zinc-500">
-                Nenhum prato encontrado com esses filtros.
+                {chip === 'favoritos' && favorites.length === 0 ? (
+                  <span className="flex flex-col items-center gap-2">
+                    <Heart size={28} className="text-red-400" />
+                    Toque no coração de um prato para guardar seus favoritos aqui.
+                  </span>
+                ) : (
+                  'Nenhum prato encontrado com esses filtros.'
+                )}
               </div>
             ) : (
               <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
                 {visible.map((p) => (
-                  <ProductCard key={p.id} product={p} inCart={qtyInCart(p.id)} onAdd={() => addToCart(p.id)} onOpen={() => setDetail(p)} />
+                  <ProductCard
+                    key={p.id}
+                    product={p}
+                    inCart={qtyInCart(p.id)}
+                    onAdd={() => addToCart(p.id)}
+                    onOpen={() => setDetail(p)}
+                    favorite={favorites.includes(p.id)}
+                    onToggleFavorite={() => toggleFavorite(p.id)}
+                  />
                 ))}
               </div>
             )}
@@ -282,7 +303,7 @@ export default function Menu() {
       </div>
 
       {/* Barra do carrinho (mobile) */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white p-3 lg:hidden">
+      <div className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-zinc-200 bg-white p-3 lg:hidden">
         <button
           onClick={() => setCartOpen(true)}
           className="flex w-full items-center justify-between rounded-xl bg-yellow-400 px-4 py-3 font-semibold text-zinc-900 hover:bg-yellow-500"
@@ -308,10 +329,12 @@ export default function Menu() {
       <ProductModal
         product={detail}
         onClose={closeDetail}
-        onAdd={(p, qty) => {
-          addToCart(p.id, qty);
+        onAdd={(p, qty, options) => {
+          addToCart(p.id, qty, options);
           setDetail(null);
         }}
+        favorite={!!detail && favorites.includes(detail.id)}
+        onToggleFavorite={detail ? () => toggleFavorite(detail.id) : undefined}
       />
 
       <Modal open={!!locationDraft} title="Onde você está?" onClose={() => setLocationDraft(null)}>

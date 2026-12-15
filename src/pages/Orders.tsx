@@ -1,11 +1,15 @@
-import { Armchair, CheckCheck, ChefHat, Clock3, Inbox, LayoutDashboard, LogOut, PackageCheck } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Armchair, BellRing, Ban, CheckCheck, ChefHat, Clock3, Inbox, LayoutDashboard, LogOut, PackageCheck, Volume2, VolumeX, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Logo from '../components/Logo';
 import OrderCard from '../components/OrderCard';
+import SoldOutModal from '../components/SoldOutModal';
 import TablesModal from '../components/TablesModal';
+import ThemeToggle from '../components/ThemeToggle';
 import { useApp } from '../context/AppContext';
-import type { OrderStatus } from '../types';
+import type { Order, OrderStatus } from '../types';
+import { formatLocation } from '../utils/format';
+import { playNewOrder, setSoundOn, soundOn, unlockAudio } from '../utils/sound';
 import { STATUS_FLOW, STATUS_LABEL, isToday } from '../utils/format';
 
 const COLUMN_META: Record<OrderStatus, { icon: typeof Inbox; accent: string }> = {
@@ -16,14 +20,52 @@ const COLUMN_META: Record<OrderStatus, { icon: typeof Inbox; accent: string }> =
 };
 
 export default function Orders() {
-  const { orders, advanceOrder, deliverOrder, markOrderPaid, session, logout, tables } = useApp();
+  const { orders, advanceOrder, deliverOrder, markOrderPaid, session, logout, tables, products } = useApp();
   const [showTables, setShowTables] = useState(false);
+  const [showSoldOut, setShowSoldOut] = useState(false);
+  const [sound, setSound] = useState(soundOn);
+  const [fresh, setFresh] = useState<Order[]>([]);
+  const known = useRef<Set<string> | null>(null);
+
+  // Pedido novo: toca o alerta, mostra o aviso e pisca o título da aba
+  useEffect(() => {
+    if (!known.current) {
+      known.current = new Set(orders.map((o) => o.id));
+      return;
+    }
+    const arrived = orders.filter((o) => !known.current!.has(o.id));
+    arrived.forEach((o) => known.current!.add(o.id));
+    if (arrived.length === 0) return;
+    setFresh((prev) => [...prev, ...arrived]);
+    playNewOrder();
+  }, [orders]);
+
+  useEffect(() => {
+    if (fresh.length === 0) return;
+    const base = 'Pratello · Cozinha';
+    let on = false;
+    const blink = setInterval(() => {
+      on = !on;
+      document.title = on ? `🔔 (${fresh.length}) Pedido novo!` : base;
+    }, 900);
+    const clear = setTimeout(() => setFresh([]), 20_000);
+    return () => {
+      clearInterval(blink);
+      clearTimeout(clear);
+      document.title = 'Pratello · Cardápio Digital';
+    };
+  }, [fresh]);
+
+  const toggleSound = () => {
+    setSoundOn(!sound);
+    setSound(!sound);
+  };
   const [mobileTab, setMobileTab] = useState<OrderStatus>('pendente');
   const [, setTick] = useState(0);
 
   // Atualiza o tempo de espera exibido a cada 30s
   useEffect(() => {
-    const id = setInterval(() => setTick((t) => t + 1), 30_000);
+    const id = setInterval(() => setTick((t) => t + 1), 15_000);
     return () => clearInterval(id);
   }, []);
 
@@ -39,13 +81,32 @@ export default function Orders() {
   const isAdmin = session?.type === 'staff' && session.role === 'admin';
 
   return (
-    <div className="min-h-screen bg-zinc-100">
+    <div className="min-h-screen bg-zinc-100" onPointerDown={unlockAudio}>
       <header className="sticky top-0 z-30 border-b border-zinc-800 bg-zinc-900">
         <div className="mx-auto flex max-w-[1600px] items-center gap-3 px-4 py-3 sm:px-6">
           <Logo light />
           <span className="hidden rounded-lg bg-zinc-800 px-2.5 py-1 text-xs font-semibold text-yellow-400 sm:inline">Painel da Cozinha</span>
           <div className="ml-auto flex items-center gap-2">
             <span className="hidden text-sm text-zinc-300 md:inline">{session?.name}</span>
+            <button
+              onClick={toggleSound}
+              aria-pressed={sound}
+              title={sound ? 'Som de pedido novo ligado' : 'Som desligado'}
+              aria-label={sound ? 'Desligar som de pedido novo' : 'Ligar som de pedido novo'}
+              className="rounded-xl p-2 text-zinc-300 hover:bg-zinc-800"
+            >
+              {sound ? <Volume2 size={18} className="text-yellow-400" /> : <VolumeX size={18} />}
+            </button>
+            <ThemeToggle light />
+            <button
+              onClick={() => setShowSoldOut(true)}
+              className="flex items-center gap-1.5 rounded-xl bg-zinc-800 px-3 py-2 text-sm font-semibold text-zinc-100 hover:bg-zinc-700"
+            >
+              <Ban size={16} className="text-yellow-400" /> <span className="hidden sm:inline">Esgotados</span>
+              {products.some((p) => !p.available) && (
+                <span className="rounded-full bg-red-500 px-1.5 text-xs font-bold text-white">{products.filter((p) => !p.available).length}</span>
+              )}
+            </button>
             <button
               onClick={() => setShowTables(true)}
               className="flex items-center gap-1.5 rounded-xl bg-zinc-800 px-3 py-2 text-sm font-semibold text-zinc-100 hover:bg-zinc-700"
@@ -116,7 +177,16 @@ export default function Orders() {
                   {columns[status].length === 0 ? (
                     <p className="rounded-xl border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500">Nenhum pedido</p>
                   ) : (
-                    columns[status].map((o) => <OrderCard key={o.id} order={o} onAdvance={() => advanceOrder(o.id)} onMarkPaid={() => markOrderPaid(o.id)} onDeliver={(code) => deliverOrder(o.id, code)} />)
+                    columns[status].map((o) => (
+                      <OrderCard
+                        key={o.id}
+                        order={o}
+                        isNew={fresh.some((f) => f.id === o.id) && o.status === 'pendente'}
+                        onAdvance={() => advanceOrder(o.id)}
+                        onMarkPaid={() => markOrderPaid(o.id)}
+                        onDeliver={(code) => deliverOrder(o.id, code)}
+                      />
+                    ))
                   )}
                 </div>
               </section>
@@ -125,6 +195,32 @@ export default function Orders() {
         </div>
       </main>
       {showTables && <TablesModal onClose={() => setShowTables(false)} />}
+      {showSoldOut && <SoldOutModal onClose={() => setShowSoldOut(false)} />}
+
+      {/* Aviso de pedido novo */}
+      {fresh.length > 0 && (
+        <div role="alert" className="new-order-alert fixed inset-x-3 top-3 z-50 mx-auto flex max-w-md items-center gap-3 rounded-2xl bg-yellow-400 p-4 text-zinc-900 shadow-2xl sm:top-20">
+          <span className="grid h-11 w-11 shrink-0 animate-bounce place-items-center rounded-xl bg-zinc-900 text-yellow-400">
+            <BellRing size={22} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="font-extrabold">{fresh.length === 1 ? `Pedido novo #${fresh[0].number}` : `${fresh.length} pedidos novos`}</p>
+            <p className="truncate text-sm">
+              {fresh.map((o) => `${o.customerName} · ${formatLocation(o.location)}`).join(' | ')}
+            </p>
+          </div>
+          <button
+            onClick={() => {
+              setFresh([]);
+              setMobileTab('pendente');
+            }}
+            className="rounded-lg p-1.5 hover:bg-yellow-500"
+            aria-label="Fechar aviso"
+          >
+            <X size={18} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
