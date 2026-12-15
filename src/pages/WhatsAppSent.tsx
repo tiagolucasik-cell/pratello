@@ -17,7 +17,18 @@ function buildMessage(o: Order): string {
   ];
   if (o.discount) lines.push(`Desconto: -${formatPrice(o.discount)}`);
   if (o.coupons?.length) lines.push(`Cupons: ${o.coupons.join(', ')}`);
-  lines.push(`*Total: ${formatPrice(o.total)}*`, '', `👤 ${o.customerName}`, `📍 ${formatLocationFull(o.location)}`, `💳 ${formatPayment(o.payment)}`);
+  lines.push(`*Total: ${formatPrice(o.total)}*`, '', `👤 ${o.customerName}${o.phone ? ` · 📞 ${o.phone}` : ''}`);
+  if (o.location.mode === 'delivery') {
+    const a = o.location.address;
+    const cityLine = [a.district, a.city && `${a.city}${a.state ? `/${a.state}` : ''}`].filter(Boolean).join(' · ');
+    const query = [`${a.street}, ${a.number}`, a.district, a.city, a.state, a.cep].filter(Boolean).join(', ');
+    lines.push(
+      `📍 *Entrega:* ${a.street}, ${a.number}${a.complement ? ` - ${a.complement}` : ''}`,
+      `${cityLine} · CEP ${a.cep}`,
+      `🗺️ https://maps.google.com/?q=${encodeURIComponent(query)}`,
+    );
+  } else lines.push(`📍 ${formatLocationFull(o.location)}`);
+  lines.push(`💳 ${formatPayment(o.payment)}`);
   if (o.notes) lines.push(`📝 ${o.notes}`);
   return lines.join('\n');
 }
@@ -25,8 +36,16 @@ function buildMessage(o: Order): string {
 /** Renderiza *negrito* como no WhatsApp. */
 const Rich = ({ text }: { text: string }) => (
   <>
-    {text.split(/(\*[^*]+\*)/g).map((part, i) =>
-      part.startsWith('*') && part.endsWith('*') ? <b key={i}>{part.slice(1, -1)}</b> : <span key={i}>{part}</span>,
+    {text.split(/(\*[^*]+\*|https?:\/\/\S+)/g).map((part, i) =>
+      part.startsWith('*') && part.endsWith('*') ? (
+        <b key={i}>{part.slice(1, -1)}</b>
+      ) : /^https?:\/\//.test(part) ? (
+        <a key={i} href={part} target="_blank" rel="noreferrer" className="text-sky-700 underline">
+          {part.includes('maps.google') ? 'Abrir no mapa' : part}
+        </a>
+      ) : (
+        <span key={i}>{part}</span>
+      ),
     )}
   </>
 );
@@ -95,7 +114,7 @@ export default function WhatsAppSent() {
           {/* Mensagem do cliente */}
           <div className="flex justify-end">
             <div className="relative max-w-[85%] rounded-lg rounded-tr-none bg-[#d9fdd3] px-2.5 pb-1 pt-1.5 text-sm text-zinc-900 shadow-sm">
-              <p className="whitespace-pre-wrap">
+              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
                 <Rich text={buildMessage(order)} />
               </p>
               <p className="mt-0.5 flex items-center justify-end gap-1 text-[10px] text-zinc-500">
@@ -122,7 +141,7 @@ export default function WhatsAppSent() {
           {done && (
             <div className="flex">
               <div className="max-w-[85%] rounded-lg rounded-tl-none bg-white px-2.5 pb-1 pt-1.5 text-sm text-zinc-900 shadow-sm">
-                <p className="whitespace-pre-wrap">
+                <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
                   <Rich
                     text={`Olá, ${firstName}! 👋\n\n*Pedido #${order.number} recebido* ✅\nJá foi enviado para a cozinha.\n\n🛵 Previsão de entrega: ${eta}.\n${
                       order.payment.status === 'pago' ? 'Pagamento confirmado. ' : ''

@@ -1,4 +1,4 @@
-import type { OrderStatus, Payment, ServiceLocation } from '../types';
+import type { Address, OrderStatus, Payment, ServiceLocation } from '../types';
 
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
@@ -36,7 +36,7 @@ export function formatLocation(loc: ServiceLocation): string {
 export function formatLocationFull(loc: ServiceLocation): string {
   if (loc.mode === 'mesa') return `Mesa ${loc.table}`;
   const a = loc.address;
-  return `${formatLocation(loc)} · ${a.district} · CEP ${a.cep}`;
+  return `${formatLocation(loc)} · ${a.district}${a.city ? ` · ${a.city}${a.state ? `/${a.state}` : ''}` : ''} · CEP ${a.cep}`;
 }
 
 /* ---------- Pagamento ---------- */
@@ -92,3 +92,7 @@ export const STATUS_STEP: Record<OrderStatus, number> = { pendente: 0, preparo: 
 export function newDeliveryCode(): string {
   return String(Math.floor(Math.random() * 10_000)).padStart(4, '0');
 }
+
+/** Mesmo endereço (CEP + número + complemento), para não salvar repetido. */
+export const sameAddress = (a: Address, b: Address) =>
+  a.cep.replace(/\D/g, '') === b.cep.replace(/\D/g, '') && a.number.trim().toLowerCase() === b.number.trim().toLowerCase() && a.complement.trim().toLowerCase() === b.complement.trim().toLowerCase();

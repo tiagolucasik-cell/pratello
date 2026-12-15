@@ -1,4 +1,4 @@
-import { Armchair, Bike, CheckCircle2, ChevronDown, ChevronRight, LogOut, Receipt, Search, ShoppingBag, Sparkles, User, X } from 'lucide-react';
+import { Armchair, Bike, CheckCircle2, ChevronDown, ChevronRight, Lock, LogOut, Receipt, Search, ShoppingBag, Sparkles, User, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Cart from '../components/Cart';
@@ -19,7 +19,7 @@ type Chip = 'todos' | 'populares' | CategoryId;
 const normalize = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 export default function Menu() {
-  const { products, categories, visualCategories, session, logout, addToCart, updateLocation, cartLines, cartCount, subtotal, orders } = useApp();
+  const { products, categories, visualCategories, session, logout, addToCart, updateLocation, cartLines, cartCount, subtotal, orders, tables } = useApp();
   const [chip, setChip] = useState<Chip>('todos');
   const [tag, setTag] = useState<TagId | null>(null);
   const [query, setQuery] = useState('');
@@ -105,7 +105,9 @@ export default function Menu() {
     if (!locationDraft) return;
     const loc = draftToLocation(locationDraft);
     if (typeof loc === 'string') return setLocationError(loc);
-    updateLocation(loc);
+    if (loc.mode === 'delivery' && session?.type === 'cliente' && session.guest) return setLocationError('Para delivery, saia e crie uma conta (com senha). Convidados pedem só na mesa.');
+    const err = updateLocation(loc, locationDraft.tableCode);
+    if (err) return setLocationError(err);
     setLocationDraft(null);
   };
 
@@ -115,6 +117,8 @@ export default function Menu() {
   const tagName = visualCategories.find((c) => c.id === tag)?.name;
   const chipName = chips.find((c) => c.id === chip)?.label;
   const isDelivery = client?.location.mode === 'delivery';
+  const myTable =
+    client?.location.mode === 'mesa' ? tables.find((t) => t.table === (client.location as { table: string }).table && t.clientIds.includes(client.clientId)) : undefined;
 
   const locationButton = client && (
     <button
@@ -196,6 +200,14 @@ export default function Menu() {
               <p className="mt-2 text-sm text-zinc-300">
                 Olá, {client?.name.split(' ')[0]}! {isDelivery ? 'Entregamos na sua casa — frete grátis acima de R$ 100.' : 'Peça direto da mesa e acompanhe o preparo em tempo real.'}
               </p>
+              {myTable && (
+                <p className="mt-4 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-white/10 px-3 py-2 text-sm text-white ring-1 ring-white/15">
+                  <Lock size={15} className="text-yellow-400" />
+                  Mesa {myTable.table} · código da mesa
+                  <b className="rounded-md bg-yellow-400 px-1.5 font-mono tracking-[0.2em] text-zinc-900">{myTable.code}</b>
+                  <span className="text-xs text-zinc-300">Passe para quem está com você pedir na mesma mesa.</span>
+                </p>
+              )}
             </div>
           </section>
 

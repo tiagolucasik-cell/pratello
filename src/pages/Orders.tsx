@@ -1,8 +1,9 @@
-import { CheckCheck, ChefHat, Clock3, Inbox, LayoutDashboard, LogOut, PackageCheck } from 'lucide-react';
+import { Armchair, CheckCheck, ChefHat, Clock3, Inbox, LayoutDashboard, LogOut, PackageCheck } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Logo from '../components/Logo';
 import OrderCard from '../components/OrderCard';
+import TablesModal from '../components/TablesModal';
 import { useApp } from '../context/AppContext';
 import type { OrderStatus } from '../types';
 import { STATUS_FLOW, STATUS_LABEL, isToday } from '../utils/format';
@@ -15,7 +16,8 @@ const COLUMN_META: Record<OrderStatus, { icon: typeof Inbox; accent: string }> =
 };
 
 export default function Orders() {
-  const { orders, advanceOrder, deliverOrder, markOrderPaid, session, logout } = useApp();
+  const { orders, advanceOrder, deliverOrder, markOrderPaid, session, logout, tables } = useApp();
+  const [showTables, setShowTables] = useState(false);
   const [mobileTab, setMobileTab] = useState<OrderStatus>('pendente');
   const [, setTick] = useState(0);
 
@@ -44,6 +46,13 @@ export default function Orders() {
           <span className="hidden rounded-lg bg-zinc-800 px-2.5 py-1 text-xs font-semibold text-yellow-400 sm:inline">Painel da Cozinha</span>
           <div className="ml-auto flex items-center gap-2">
             <span className="hidden text-sm text-zinc-300 md:inline">{session?.name}</span>
+            <button
+              onClick={() => setShowTables(true)}
+              className="flex items-center gap-1.5 rounded-xl bg-zinc-800 px-3 py-2 text-sm font-semibold text-zinc-100 hover:bg-zinc-700"
+            >
+              <Armchair size={16} className="text-yellow-400" /> Mesas
+              <span className="rounded-full bg-yellow-400 px-1.5 text-xs font-bold text-zinc-900">{tables.length}</span>
+            </button>
             {isAdmin && (
               <Link to="/admin" className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium text-zinc-200 hover:bg-zinc-800">
                 <LayoutDashboard size={16} /> <span className="hidden sm:inline">Admin</span>
@@ -115,6 +124,7 @@ export default function Orders() {
           })}
         </div>
       </main>
+      {showTables && <TablesModal onClose={() => setShowTables(false)} />}
     </div>
   );
 }

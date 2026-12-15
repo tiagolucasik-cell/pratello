@@ -76,7 +76,8 @@ export default function OrderCard({ order, onAdvance, onMarkPaid, onDeliver }: P
             {loc.address.complement && ` - ${loc.address.complement}`}
           </p>
           <p className="text-xs text-zinc-600">
-            {loc.address.district} · CEP {loc.address.cep}
+            {loc.address.district}
+            {loc.address.city && ` · ${loc.address.city}/${loc.address.state}`} · CEP {loc.address.cep}
           </p>
           {order.phone && (
             <p className="mt-0.5 flex items-center gap-1 text-xs text-zinc-600">

@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { DELIVERY_FEE, FREE_DELIVERY_FROM, categories, createSeedOrders, seedProducts, seedUsers, visualCategories } from '../data/mockData';
-import type { CartItem, Category, Order, OrderChannel, Payment, Product, ServiceLocation, Session, ShippingId, StaffUser, VisualCategory } from '../types';
+import { DELIVERY_FEE, FREE_DELIVERY_FROM, categories, createSeedOrders, seedCustomers, seedProducts, seedUsers, visualCategories } from '../data/mockData';
+import type { Address, CartItem, Category, Customer, Order, TableSession, OrderChannel, Payment, Product, ServiceLocation, Session, ShippingId, StaffUser, VisualCategory } from '../types';
 import { computeCheckout, type CheckoutSummary } from '../utils/checkout';
-import { STATUS_FLOW, newDeliveryCode, uid } from '../utils/format';
+import { joinTable, leaveTables, seedTablesFrom } from '../utils/tables';
+import { STATUS_FLOW, newDeliveryCode, sameAddress, uid } from '../utils/format';
 
 /* ---------- Persistência ---------- */
 
@@ -11,6 +12,8 @@ const KEYS = {
   products: 'pratello:v2:products',
   users: 'pratello:v2:users',
   orders: 'pratello:v2:orders',
+  customers: 'pratello:v2:customers',
+  tables: 'pratello:v2:tables',
   session: 'pratello:v2:session', // sessionStorage: cada aba tem seu próprio login (cliente numa aba, cozinha na outra)
   cart: 'pratello:v2:cart',
 } as const;
@@ -105,6 +108,8 @@ export interface CheckoutDetails {
   payment: PaymentInput;
   shipping: ShippingId;
   couponCodes: string[];
+  /** Código da mesa, para entrar numa mesa já aberta por outra pessoa do grupo. */
+  tableCode?: string;
 }
 
 interface AppContextValue {
@@ -116,8 +121,20 @@ interface AppContextValue {
   session: Session | null;
   currentUser: StaffUser | null;
 
-  loginClient: (name: string, phone: string, location: ServiceLocation) => void;
-  updateLocation: (location: ServiceLocation) => void;
+  /** Convidado (só mesa): entra só com o nome, sem senha. */
+  loginClient: (name: string, phone: string, location: ServiceLocation, tableCode?: string) => string | null;
+  /** Cria conta de cliente; devolve a mensagem de erro ou null. */
+  registerClient: (name: string, phone: string, password: string, location: ServiceLocation, tableCode?: string) => string | null;
+  /** Entra com telefone + senha; devolve a mensagem de erro ou null. `'salvo'` = usar o último endereço da conta. */
+  loginClientAccount: (phone: string, password: string, location: ServiceLocation | 'salvo', tableCode?: string) => string | null;
+  /** Endereços de entrega salvos na conta do cliente logado. */
+  savedAddresses: Address[];
+  forgetAddress: (address: Address) => void;
+  updateLocation: (location: ServiceLocation, tableCode?: string) => string | null;
+  /** Mesas abertas no momento. */
+  tables: TableSession[];
+  /** Cozinha: libera a mesa quando o grupo vai embora. */
+  closeTable: (table: string) => void;
   loginStaff: (login: string, password: string) => StaffUser | null;
   logout: () => void;
 
@@ -129,7 +146,8 @@ interface AppContextValue {
   addToCart: (productId: string, quantity?: number) => void;
   changeQuantity: (productId: string, delta: number) => void;
   removeFromCart: (productId: string) => void;
-  placeOrder: (details: CheckoutDetails) => Order | null;
+  /** Devolve o pedido criado ou a mensagem de erro. */
+  placeOrder: (details: CheckoutDetails) => Order | string;
 
   advanceOrder: (orderId: string) => void;
   /** Confirma a entrega de um delivery conferindo o código do cliente. */
@@ -153,6 +171,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [products, setProducts] = useSharedState<Product[]>(KEYS.products, () => seedProducts);
   const [users, setUsers] = useSharedState<StaffUser[]>(KEYS.users, () => seedUsers);
   const [orders, setOrders] = useSharedState<Order[]>(KEYS.orders, createSeedOrders);
+  const [customers, setCustomers] = useSharedState<Customer[]>(KEYS.customers, () => seedCustomers);
+  const [tables, setTables] = useSharedState<TableSession[]>(KEYS.tables, () => seedTablesFrom(orders));
   const [session, setSession] = useTabState<Session | null>(KEYS.session, null);
   const [cart, setCart] = useTabState<CartItem[]>(KEYS.cart, []);
 
@@ -166,18 +186,117 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (session?.type === 'staff' && !currentUser) setSession(null);
   }, [session, currentUser, setSession]);
 
+  /* Mesas */
+
+  /** Ajusta as mesas para o cliente no novo local; devolve erro se a mesa for de outro grupo. */
+  const claimLocation = useCallback(
+    (location: ServiceLocation, who: { clientId: string; name: string }, code?: string) => {
+      if (location.mode !== 'mesa') {
+        setTables((prev) => leaveTables(prev, who.clientId, orders));
+        return null;
+      }
+      const r = joinTable(tables, orders, location.table, who, code?.trim());
+      if ('error' in r) return r.error;
+      setTables(r.tables);
+      return null;
+    },
+    [tables, orders, setTables],
+  );
+
+  const closeTable = useCallback((table: string) => setTables((prev) => prev.filter((t) => t.table !== table)), [setTables]);
+
+  /* Endereços salvos (só para quem tem conta) */
+  const rememberAddress = useCallback(
+    (clientId: string, location: ServiceLocation) => {
+      if (location.mode !== 'delivery') return;
+      const a = location.address;
+      setCustomers((prev) =>
+        prev.map((c) => (c.id === clientId ? { ...c, addresses: [a, ...(c.addresses ?? []).filter((x) => !sameAddress(x, a))].slice(0, 3) } : c)),
+      );
+    },
+    [setCustomers],
+  );
+
+  const savedAddresses = useMemo(
+    () => (session?.type === 'cliente' ? customers.find((c) => c.id === session.clientId)?.addresses ?? [] : []),
+    [session, customers],
+  );
+
+  const forgetAddress = useCallback(
+    (address: Address) => {
+      if (session?.type !== 'cliente') return;
+      setCustomers((prev) => prev.map((c) => (c.id === session.clientId ? { ...c, addresses: (c.addresses ?? []).filter((x) => !sameAddress(x, address)) } : c)));
+    },
+    [session, setCustomers],
+  );
+
   /* Autenticação */
   const loginClient = useCallback(
-    (name: string, phone: string, location: ServiceLocation) => {
-      setSession({ type: 'cliente', clientId: clientIdFor(name, phone), name: name.trim(), phone: phone.trim(), location });
+    (name: string, phone: string, location: ServiceLocation, tableCode?: string) => {
+      const clientId = clientIdFor(name, phone);
+      const err = claimLocation(location, { clientId, name: name.trim() }, tableCode);
+      if (err) return err;
+      setSession({ type: 'cliente', clientId, name: name.trim(), phone: phone.trim(), location, guest: true });
       setCart([]);
+      return null;
     },
-    [setSession, setCart],
+    [setSession, setCart, claimLocation],
+  );
+
+  const registerClient = useCallback(
+    (name: string, phone: string, password: string, location: ServiceLocation, tableCode?: string) => {
+      const digits = phone.replace(/\D/g, '');
+      if (!name.trim()) return 'Informe seu nome.';
+      if (digits.length < 10) return 'Informe um telefone válido com DDD.';
+      if (password.length < 4) return 'A senha precisa ter pelo menos 4 caracteres.';
+      if (customers.some((c) => c.phone === digits)) return 'Já existe uma conta com esse telefone. Use "Entrar".';
+      const customer: Customer = {
+        id: `c-tel-${digits}`,
+        name: name.trim(),
+        phone: digits,
+        password,
+        createdAt: Date.now(),
+        addresses: location.mode === 'delivery' ? [location.address] : [],
+      };
+      const err = claimLocation(location, { clientId: customer.id, name: customer.name }, tableCode);
+      if (err) return err;
+      setCustomers((prev) => [...prev, customer]);
+      setSession({ type: 'cliente', clientId: customer.id, name: customer.name, phone: phone.trim(), location });
+      setCart([]);
+      return null;
+    },
+    [customers, setCustomers, setSession, setCart, claimLocation],
+  );
+
+  const loginClientAccount = useCallback(
+    (phone: string, password: string, chosen: ServiceLocation | 'salvo', tableCode?: string) => {
+      const digits = phone.replace(/\D/g, '');
+      const customer = customers.find((c) => c.phone === digits);
+      if (!customer) return 'Não encontramos conta com esse telefone. Crie uma conta.';
+      if (customer.password !== password) return 'Senha incorreta.';
+      const saved = customer.addresses?.[0];
+      if (chosen === 'salvo' && !saved) return 'Sua conta ainda não tem endereço salvo. Preencha o endereço de entrega.';
+      const location: ServiceLocation = chosen === 'salvo' ? { mode: 'delivery', address: saved! } : chosen;
+      const err = claimLocation(location, { clientId: customer.id, name: customer.name }, tableCode);
+      if (err) return err;
+      rememberAddress(customer.id, location);
+      setSession({ type: 'cliente', clientId: customer.id, name: customer.name, phone: phone.trim(), location });
+      setCart([]);
+      return null;
+    },
+    [customers, setSession, setCart, claimLocation, rememberAddress],
   );
 
   const updateLocation = useCallback(
-    (location: ServiceLocation) => setSession((s) => (s?.type === 'cliente' ? { ...s, location } : s)),
-    [setSession],
+    (location: ServiceLocation, tableCode?: string) => {
+      if (session?.type !== 'cliente') return null;
+      const err = claimLocation(location, { clientId: session.clientId, name: session.name }, tableCode);
+      if (err) return err;
+      if (!session.guest) rememberAddress(session.clientId, location);
+      setSession({ ...session, location });
+      return null;
+    },
+    [session, setSession, claimLocation, rememberAddress],
   );
 
   const loginStaff = useCallback(
@@ -190,9 +309,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(() => {
+    if (session?.type === 'cliente') setTables((prev) => leaveTables(prev, session.clientId, orders));
     setSession(null);
     setCart([]);
-  }, [setSession, setCart]);
+  }, [session, orders, setTables, setSession, setCart]);
 
   /* Carrinho — reflete preço/disponibilidade atuais do cardápio */
   const cartLines = useMemo<CartLine[]>(
@@ -235,8 +355,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const placeOrder = useCallback(
-    ({ location, channel, phone, notes, payment: { pixPaid, ...payment }, shipping, couponCodes }: CheckoutDetails) => {
-      if (session?.type !== 'cliente' || cartLines.length === 0) return null;
+    ({ location, channel, phone, notes, payment: { pixPaid, ...payment }, shipping, couponCodes, tableCode }: CheckoutDetails) => {
+      if (session?.type !== 'cliente' || cartLines.length === 0) return 'Seu carrinho está vazio.';
+      const tableErr = claimLocation(location, { clientId: session.clientId, name: session.name }, tableCode);
+      if (tableErr) return tableErr;
       const summary: CheckoutSummary = computeCheckout({
         subtotal,
         mode: channel === 'whatsapp' ? 'whatsapp' : location.mode,
@@ -274,11 +396,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         updatedAt: now,
       };
       setOrders((prev) => [...prev, order]);
+      if (!session.guest) rememberAddress(session.clientId, location);
       setSession({ ...session, location, phone: phone.trim() || session.phone });
       setCart([]);
       return order;
     },
-    [session, cartLines, subtotal, orders, setOrders, setCart, setSession],
+    [session, cartLines, subtotal, orders, setOrders, setCart, setSession, claimLocation, rememberAddress],
   );
 
   /* Pedidos */
@@ -379,13 +502,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const resetDemoData = useCallback(() => {
     setProducts(seedProducts);
-    setOrders(createSeedOrders());
+    const seedOrders = createSeedOrders();
+    setOrders(seedOrders);
+    setTables(seedTablesFrom(seedOrders));
+    setCustomers((prev) => [...seedCustomers, ...prev.filter((c) => !seedCustomers.some((s) => s.phone === c.phone))]);
     setUsers((prev) => {
       // mantém o usuário atual para não derrubar a sessão
       const me = session?.type === 'staff' ? prev.find((u) => u.id === session.userId) : undefined;
       return me && !seedUsers.some((u) => u.id === me.id) ? [...seedUsers, me] : seedUsers;
     });
-  }, [setProducts, setOrders, setUsers, session]);
+  }, [setProducts, setOrders, setUsers, setCustomers, setTables, session]);
 
   const value: AppContextValue = {
     categories,
@@ -396,7 +522,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     session,
     currentUser,
     loginClient,
+    registerClient,
+    loginClientAccount,
     updateLocation,
+    tables,
+    closeTable,
+    savedAddresses,
+    forgetAddress,
     loginStaff,
     logout,
     cartLines,

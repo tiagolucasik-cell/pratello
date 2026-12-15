@@ -58,12 +58,39 @@ export interface StaffUser {
   password: string;
 }
 
+/** Conta de cliente: entra com telefone + senha. */
+export interface Customer {
+  /** Mesmo id usado nos pedidos (`c-tel-<dígitos>`). */
+  id: string;
+  name: string;
+  /** Só os dígitos do telefone. */
+  phone: string;
+  password: string;
+  createdAt: number;
+  /** Endereços de entrega já usados, o mais recente primeiro. */
+  addresses?: Address[];
+}
+
+/** Mesa aberta por um grupo. Outro grupo só entra com o código. */
+export interface TableSession {
+  table: string;
+  code: string;
+  /** Nome de quem abriu a mesa. */
+  openedBy: string;
+  /** Clientes (aparelhos/contas) que estão na mesa. */
+  clientIds: string[];
+  openedAt: number;
+}
+
 export interface Address {
   cep: string;
   street: string;
   number: string;
   district: string;
   complement: string;
+  /** Cidade e UF (preenchidas pelo CEP). Opcionais para pedidos antigos. */
+  city?: string;
+  state?: string;
 }
 
 export type ServiceLocation = { mode: 'mesa'; table: string } | { mode: 'delivery'; address: Address };
@@ -129,5 +156,5 @@ export interface CartItem {
 }
 
 export type Session =
-  | { type: 'cliente'; clientId: string; name: string; phone: string; location: ServiceLocation }
+  | { type: 'cliente'; clientId: string; name: string; phone: string; location: ServiceLocation; guest?: boolean }
   | { type: 'staff'; userId: string; name: string; role: Role };

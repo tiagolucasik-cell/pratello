@@ -1,3 +1,4 @@
+import { forwardRef } from 'react';
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react';
 import type { OrderStatus } from '../types';
 import { STATUS_LABEL } from '../utils/format';
@@ -36,9 +37,10 @@ export function Field({ label, children, hint }: { label: string; children: Reac
 const inputCls =
   'w-full rounded-xl border border-zinc-200 bg-white px-3.5 py-2.5 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-yellow-400 focus:outline-none focus:ring-2 focus:ring-yellow-400/40';
 
-export const Input = ({ className = '', ...props }: InputHTMLAttributes<HTMLInputElement>) => (
-  <input className={`${inputCls} ${className}`} {...props} />
-);
+export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(({ className = '', ...props }, ref) => (
+  <input ref={ref} className={`${inputCls} ${className}`} {...props} />
+));
+Input.displayName = 'Input';
 
 export const Textarea = ({ className = '', ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) => (
   <textarea className={`${inputCls} resize-none ${className}`} {...props} />

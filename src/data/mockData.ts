@@ -1,4 +1,4 @@
-import type { Category, Order, OrderItem, Product, StaffUser, VisualCategory } from '../types';
+import type { Address, Category, Customer, Order, OrderItem, Product, StaffUser, VisualCategory } from '../types';
 
 const img = (id: string, w = 600) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=${w}&q=80`;
 
@@ -109,6 +109,15 @@ export const seedUsers: StaffUser[] = [
   { id: 'u2', name: 'Carlos Cozinha', role: 'funcionario', login: 'cozinha@pratello.com', password: '1234' },
 ];
 
+const addr = (cep: string, street: string, number: string, district: string, complement: string): Address => ({ cep, street, number, district, complement, city: 'São Paulo', state: 'SP' });
+
+/** Contas de cliente de exemplo (senha 1234) — os pedidos de exemplo com telefone são delas. */
+export const seedCustomers: Customer[] = [
+  { id: 'c-tel-11966664321', name: 'Rafael Souza', phone: '11966664321', password: '1234', createdAt: 0, addresses: [addr('05407-002', 'Rua Cardeal Arcoverde', '450', 'Pinheiros', 'Casa 2')] },
+  { id: 'c-tel-11988881234', name: 'Pedro Almeida', phone: '11988881234', password: '1234', createdAt: 0, addresses: [addr('04538-132', 'Rua das Flores', '123', 'Itaim Bibi', '')] },
+  { id: 'c-tel-11977772020', name: 'João Pereira', phone: '11977772020', password: '1234', createdAt: 0, addresses: [addr('01310-100', 'Av. Paulista', '1000', 'Bela Vista', 'Apto 52')] },
+];
+
 /* ---------- Pedidos de exemplo ---------- */
 
 const line = (name: string, quantity: number): OrderItem => {
@@ -123,11 +132,11 @@ export function createSeedOrders(): Order[] {
   const now = Date.now();
   const raw: Array<Pick<Order, 'customerName' | 'phone' | 'location' | 'items' | 'notes' | 'payment' | 'status'> & { ago: number }> = [
     { customerName: 'Marina', phone: '', location: mesa(4), items: [line('Pratello Burger Clássico', 2), line('Batata Frita Rústica', 1), line('Refrigerante Lata', 2)], notes: '', payment: { method: 'cartao', cardType: 'credito', needsMachine: true, status: 'pago' }, status: 'entregue', ago: 180 },
-    { customerName: 'João', phone: '(11) 97777-2020', location: { mode: 'delivery', address: { cep: '01310-100', street: 'Av. Paulista', number: '1000', district: 'Bela Vista', complement: 'Apto 52' } }, items: [line('Filé ao Molho Madeira', 1), line('Suco de Laranja Natural', 1)], notes: 'Filé ao ponto', payment: { method: 'pix', status: 'pago' }, status: 'entregue', ago: 150 },
+    { customerName: 'João', phone: '(11) 97777-2020', location: { mode: 'delivery', address: { cep: '01310-100', street: 'Av. Paulista', number: '1000', district: 'Bela Vista', complement: 'Apto 52', city: 'São Paulo', state: 'SP' } }, items: [line('Filé ao Molho Madeira', 1), line('Suco de Laranja Natural', 1)], notes: 'Filé ao ponto', payment: { method: 'pix', status: 'pago' }, status: 'entregue', ago: 150 },
     { customerName: 'Luiza', phone: '', location: mesa(2), items: [line('Pizza Margherita', 1), line('Limonada Suíça', 2), line('Bolo de Chocolate', 1)], notes: '', payment: { method: 'dinheiro', changeFor: 100, status: 'pago' }, status: 'entregue', ago: 120 },
-    { customerName: 'Pedro', phone: '(11) 98888-1234', location: { mode: 'delivery', address: { cep: '04538-132', street: 'Rua das Flores', number: '123', district: 'Itaim Bibi', complement: '' } }, items: [line('Combinado Japonês (16 peças)', 1), line('Açaí no Copo 500ml', 1)], notes: 'Sem wasabi', payment: { method: 'pix', status: 'pago' }, status: 'entregue', ago: 95 },
+    { customerName: 'Pedro', phone: '(11) 98888-1234', location: { mode: 'delivery', address: { cep: '04538-132', street: 'Rua das Flores', number: '123', district: 'Itaim Bibi', complement: '', city: 'São Paulo', state: 'SP' } }, items: [line('Combinado Japonês (16 peças)', 1), line('Açaí no Copo 500ml', 1)], notes: 'Sem wasabi', payment: { method: 'pix', status: 'pago' }, status: 'entregue', ago: 95 },
     { customerName: 'Beatriz', phone: '', location: mesa(9), items: [line('Salada Caesar', 1), line('Café Espresso', 2)], notes: '', payment: { method: 'cartao', cardType: 'debito', needsMachine: true, status: 'pendente' }, status: 'pronto', ago: 25 },
-    { customerName: 'Rafael', phone: '(11) 96666-4321', location: { mode: 'delivery', address: { cep: '05407-002', street: 'Rua Cardeal Arcoverde', number: '450', district: 'Pinheiros', complement: 'Casa 2' } }, items: [line('Spaghetti à Bolonhesa', 2), line('Refrigerante Lata', 2)], notes: 'Uma das massas sem parmesão', payment: { method: 'dinheiro', changeFor: 150, status: 'pendente' }, status: 'preparo', ago: 15 },
+    { customerName: 'Rafael', phone: '(11) 96666-4321', location: { mode: 'delivery', address: { cep: '05407-002', street: 'Rua Cardeal Arcoverde', number: '450', district: 'Pinheiros', complement: 'Casa 2', city: 'São Paulo', state: 'SP' } }, items: [line('Spaghetti à Bolonhesa', 2), line('Refrigerante Lata', 2)], notes: 'Uma das massas sem parmesão', payment: { method: 'dinheiro', changeFor: 150, status: 'pendente' }, status: 'preparo', ago: 15 },
     { customerName: 'Camila', phone: '', location: mesa(5), items: [line('Pratello Burger Clássico', 1), line('Suco de Laranja Natural', 1), line('Sorvete Artesanal', 1)], notes: 'Hambúrguer bem passado', payment: { method: 'pix', status: 'pendente' }, status: 'pendente', ago: 6 },
     { customerName: 'Gustavo', phone: '', location: mesa(3), items: [line('Yakisoba de Legumes', 1), line('Guioza (6 un.)', 1)], notes: '', payment: { method: 'cartao', cardType: 'credito', needsMachine: false, status: 'pendente' }, status: 'pendente', ago: 2 },
   ];
@@ -140,7 +149,7 @@ export function createSeedOrders(): Order[] {
       ...o,
       id: `o${i + 1}`,
       number: 101 + i,
-      clientId: `seed-${i + 1}`,
+      clientId: o.phone ? `c-tel-${o.phone.replace(/\D/g, '')}` : `seed-${i + 1}`,
       subtotal,
       deliveryFee,
       total: subtotal + deliveryFee,

@@ -18,7 +18,7 @@ let nextId = 1;
 
 /** Assistente de ajuda: botão flutuante + janela de conversa. Regras locais, sem IA. */
 export default function HelpChat() {
-  const { session, orders, products, addToCart } = useApp();
+  const { session, orders, products, addToCart, tables } = useApp();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState('');
@@ -75,7 +75,8 @@ export default function HelpChat() {
     if (!clean || typing) return;
     setInput('');
     push('user', { text: clean });
-    const reply = answer(clean, { name: client.name, orders: myOrders, products, restaurantAddress: getRestaurant().address });
+    const myTable = tables.find((t) => t.clientIds.includes(client.clientId));
+    const reply = answer(clean, { name: client.name, orders: myOrders, products, restaurantAddress: getRestaurant().address, table: myTable });
     setTyping('bot');
     later(() => {
       setTyping(null);
@@ -235,7 +236,7 @@ function Bubble({ msg, added, onAdd, onLink }: { msg: Msg; added: Record<string,
               ))}
             </div>
           )}
-          {reply.code && <p className="mt-2 text-xs text-zinc-500">Só informe ao entregador quando ele chegar. 🔒</p>}
+          {reply.codeHint && <p className="mt-2 text-xs text-zinc-500">{reply.codeHint}</p>}
           {reply.link && (
             <Link to={reply.link.to} onClick={onLink} className="mt-2 flex items-center gap-1 font-bold text-zinc-900 underline decoration-yellow-400 decoration-2 underline-offset-4">
               {reply.link.label} <ArrowRight size={14} />

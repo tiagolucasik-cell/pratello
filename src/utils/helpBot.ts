@@ -14,6 +14,8 @@ export interface BotContext {
   orders: Order[];
   products: Product[];
   restaurantAddress: string;
+  /** Mesa aberta em que o cliente está. */
+  table?: { table: string; code: string };
 }
 
 export interface BotReply {
@@ -22,8 +24,10 @@ export interface BotReply {
   products?: Product[];
   /** Atalho para outra tela. */
   link?: { to: string; label: string };
-  /** Código de entrega para mostrar em destaque. */
+  /** Código (de entrega ou da mesa) para mostrar em destaque. */
   code?: string;
+  /** Aviso embaixo do código. */
+  codeHint?: string;
   /** Sugestões de próximas perguntas. */
   chips?: string[];
   /** Simula um atendente humano entrando na conversa. */
@@ -99,7 +103,7 @@ function orderStatus(ctx: BotContext): BotReply {
   return {
     text: `Pedido #${o.number}: ${trackingLabel(o)}. ${hint[o.status]}\nPrevisão: entre ${eta}.${extra}`,
     link: { to: `/pedido/${o.id}`, label: 'Acompanhar no mapa' },
-    chips: isDelivery ? ['Código de entrega', 'Falar com atendente'] : ['Falar com atendente'],
+    chips: isDelivery ? ['Código de entrega', 'Falar com atendente'] : ['Código da mesa', 'Falar com atendente'],
   };
 }
 
@@ -123,6 +127,7 @@ function deliveryCode(ctx: BotContext): BotReply {
   return {
     text: `Seu código de entrega do pedido #${o.number} é:`,
     code: o.deliveryCode,
+    codeHint: 'Só informe ao entregador quando ele chegar. 🔒',
     chips: ['Onde está meu pedido?'],
   };
 }
@@ -196,7 +201,18 @@ export function answer(raw: string, ctx: BotContext): BotReply {
   if (has(text, 'atendente', 'humano', 'pessoa real', 'falar com alguem', 'gerente', 'reclama', 'problema', 'errado', 'veio errado', 'faltou'))
     return { text: 'Certo! Estou chamando um atendente para você. Aguarde um instante…', handoff: true };
 
+  if (has(text, 'codigo', 'senha', 'token') && has(text, 'mesa'))
+    return ctx.table
+      ? { text: `O código da mesa ${ctx.table.table} é:`, code: ctx.table.code, codeHint: 'Passe para quem está com você pedir na mesma mesa. 🪑', chips: ['Onde está meu pedido?'] }
+      : { text: 'Você não está em nenhuma mesa agora. Ao escolher uma mesa livre, você recebe um código para passar para o seu grupo.' };
+
   if (has(text, 'codigo', 'senha', 'token')) return deliveryCode(ctx);
+
+  if (has(text, 'mesa ocupada', 'outra mesa', 'trocar de mesa', 'mudar de mesa', 'juntar'))
+    return {
+      text: 'Cada mesa tem um código. Quem abre a mesa recebe o código no cardápio. Para pedir numa mesa já aberta pelo seu grupo, escolha a mesa e digite esse código. Para trocar de mesa, toque no local no topo do cardápio.',
+      chips: ['Código da mesa', 'Falar com atendente'],
+    };
 
   if (has(text, 'cancel')) {
     const o = latest(ctx.orders).find(ACTIVE);

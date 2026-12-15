@@ -48,14 +48,16 @@ function Section({ title, icon, action, children }: { title: string; icon: React
 }
 
 export default function Checkout() {
-  const { session, cartLines, subtotal, placeOrder } = useApp();
+  const { session, cartLines, subtotal, placeOrder, savedAddresses, forgetAddress } = useApp();
   const navigate = useNavigate();
   const client = session?.type === 'cliente' ? session : null;
   const initial = toDraft(client?.location);
 
   const [mode, setMode] = useState<CheckoutMode>(initial.mode);
   const [table, setTable] = useState(initial.table);
-  const [address, setAddress] = useState<Address>(initial.address);
+  const [tableCode, setTableCode] = useState('');
+  // na mesa, já deixa pronto o último endereço salvo caso o cliente troque para entrega/WhatsApp
+  const [address, setAddress] = useState<Address>(client?.location.mode === 'delivery' ? initial.address : savedAddresses[0] ?? initial.address);
   const [phone, setPhone] = useState(client?.phone ?? '');
   const [shipping, setShipping] = useState<ShippingId>('padrao');
   const [couponCodes, setCouponCodes] = useState<string[]>([]);
@@ -86,6 +88,7 @@ export default function Checkout() {
   const submit = () => {
     const location = draftToLocation({ mode: mode === 'mesa' ? 'mesa' : 'delivery', table, address });
     if (typeof location === 'string') return setError(location);
+    if (isShipped && session?.type === 'cliente' && session.guest) return setError('Para delivery, saia e crie uma conta (com senha). Convidados pedem só na mesa.');
     if (isShipped && phone.replace(/\D/g, '').length < 10) return setError('Informe um telefone com DDD para contato.');
     if (summary.invalid.length) return setError('Remova os cupons que não valem para este pedido.');
     const pay = draftToPayment(payment, summary.total);
@@ -99,8 +102,9 @@ export default function Checkout() {
       payment: pay,
       shipping,
       couponCodes,
+      tableCode: mode === 'mesa' ? tableCode : undefined,
     });
-    if (!order) return setError('Não foi possível enviar o pedido. Tente novamente.');
+    if (typeof order === 'string') return setError(order);
     if (mode === 'whatsapp') navigate(`/pedido-whatsapp/${order.id}`);
     else navigate(`/pedido/${order.id}`, { state: { placed: true } });
   };
@@ -208,6 +212,12 @@ export default function Checkout() {
                     value={table}
                     onChange={(t) => {
                       setTable(t);
+                      setTableCode('');
+                      clearError();
+                    }}
+                    code={tableCode}
+                    onCode={(c) => {
+                      setTableCode(c);
                       clearError();
                     }}
                   />
@@ -225,6 +235,8 @@ export default function Checkout() {
                         setAddress(a);
                         clearError();
                       }}
+                      saved={savedAddresses}
+                      onForget={forgetAddress}
                     />
                     <Field label={mode === 'whatsapp' ? 'Seu WhatsApp' : 'Telefone para contato'}>
                       <Input type="tel" value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} placeholder="(11) 99999-0000" autoComplete="tel" />

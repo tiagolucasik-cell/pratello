@@ -1,13 +1,16 @@
-import { ChefHat, KeyRound, LogIn, Star, User, UtensilsCrossed } from 'lucide-react';
+import { Armchair, ChefHat, Eye, EyeOff, KeyRound, LogIn, Star, User, UserPlus, UtensilsCrossed } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import LocationForm, { draftToLocation, toDraft, type LocationDraft } from '../components/LocationForm';
+import LocationForm, { TableSelect, draftToLocation, toDraft, type LocationDraft } from '../components/LocationForm';
 import Logo from '../components/Logo';
 import { Button, Field, Input } from '../components/ui';
 import { useApp } from '../context/AppContext';
 import { LOGIN_HERO_IMAGE } from '../data/mockData';
 
 type Tab = 'cliente' | 'equipe';
+type ClientMode = 'entrar' | 'criar' | 'convidado';
+
+const DEMO_CLIENT = { label: 'Rafael (tem um delivery)', phone: '(11) 96666-4321', password: '1234' };
 
 const maskPhone = (v: string) => {
   const d = v.replace(/\D/g, '').slice(0, 11);
@@ -23,9 +26,13 @@ const DEMO_CREDENTIALS = [
 ];
 
 export default function Login() {
-  const { loginClient, loginStaff } = useApp();
+  const { loginClient, registerClient, loginClientAccount, loginStaff } = useApp();
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>('cliente');
+  const [clientMode, setClientMode] = useState<ClientMode>('entrar');
+  const [clientPassword, setClientPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [showPass, setShowPass] = useState(false);
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -39,13 +46,41 @@ export default function Login() {
     setError('');
   };
 
+  const switchClientMode = (m: ClientMode) => {
+    setClientMode(m);
+    setError('');
+    setClientPassword('');
+    setConfirm('');
+    if (m === 'convidado') setLocation((l) => ({ ...l, mode: 'mesa' }));
+  };
+
   const submitClient = (e: FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return setError('Informe seu nome.');
     const loc = draftToLocation(location);
-    if (typeof loc === 'string') return setError(loc);
-    if (loc.mode === 'delivery' && phone.replace(/\D/g, '').length < 10) return setError('Informe um telefone para contato da entrega.');
-    loginClient(name, phone, loc);
+    if (clientMode === 'convidado') {
+      if (!name.trim()) return setError('Informe seu nome.');
+      if (typeof loc === 'string') return setError(loc);
+      const err = loginClient(name, '', loc, location.tableCode);
+      if (err) return setError(err);
+    } else {
+      if (phone.replace(/\D/g, '').length < 10) return setError('Informe seu telefone com DDD.');
+      if (!clientPassword) return setError('Informe sua senha.');
+      if (clientMode === 'criar') {
+        if (!name.trim()) return setError('Informe seu nome.');
+        if (clientPassword.length < 4) return setError('A senha precisa ter pelo menos 4 caracteres.');
+        if (clientPassword !== confirm) return setError('As senhas não conferem.');
+      }
+      // Entrar + delivery com o endereço em branco → usa o último endereço salvo da conta
+      const useSaved = clientMode === 'entrar' && location.mode === 'delivery' && !location.address.cep.replace(/\D/g, '') && !location.address.street.trim();
+      if (useSaved) {
+        const err = loginClientAccount(phone, clientPassword, 'salvo');
+        if (err) return setError(err);
+        return navigate('/cardapio', { state: { welcome: true } });
+      }
+      if (typeof loc === 'string') return setError(loc);
+      const err = clientMode === 'criar' ? registerClient(name, phone, clientPassword, loc, location.tableCode) : loginClientAccount(phone, clientPassword, loc, location.tableCode);
+      if (err) return setError(err);
+    }
     navigate('/cardapio', { state: { welcome: true } });
   };
 
@@ -113,27 +148,123 @@ export default function Login() {
           <div className="mt-6 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
             {tab === 'cliente' ? (
               <form onSubmit={submitClient} className="space-y-4">
-                <Field label="Nome">
-                  <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Como podemos te chamar?" autoComplete="name" />
-                </Field>
-                <Field label={location.mode === 'delivery' ? 'Telefone' : 'Telefone (opcional)'}>
-                  <Input type="tel" value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} placeholder="(11) 99999-0000" autoComplete="tel" />
-                </Field>
-                <div>
-                  <span className="mb-1.5 block text-sm font-medium text-zinc-700">Onde você está?</span>
-                  <LocationForm
-                    value={location}
-                    onChange={(d) => {
-                      setLocation(d);
+                <div className="grid grid-cols-3 gap-1 rounded-xl bg-zinc-100 p-1 text-xs font-semibold sm:text-sm">
+                  {(
+                    [
+                      ['entrar', 'Entrar', LogIn],
+                      ['criar', 'Criar conta', UserPlus],
+                      ['convidado', 'Na mesa', Armchair],
+                    ] as const
+                  ).map(([id, label, Icon]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={clientMode === id}
+                      onClick={() => switchClientMode(id)}
+                      className={`flex items-center justify-center gap-1.5 rounded-lg py-2 transition-colors ${
+                        clientMode === id ? 'bg-white text-zinc-900 shadow-sm ring-1 ring-zinc-200' : 'text-zinc-500 hover:text-zinc-900'
+                      }`}
+                    >
+                      <Icon size={15} /> {label}
+                    </button>
+                  ))}
+                </div>
+
+                {clientMode !== 'entrar' && (
+                  <Field label="Nome">
+                    <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Como podemos te chamar?" autoComplete="name" />
+                  </Field>
+                )}
+                {clientMode !== 'convidado' && (
+                  <>
+                    <Field label="Telefone">
+                      <Input type="tel" value={phone} onChange={(e) => setPhone(maskPhone(e.target.value))} placeholder="(11) 99999-0000" autoComplete="tel" />
+                    </Field>
+                    <Field label="Senha" hint={clientMode === 'criar' ? 'Mínimo de 4 caracteres.' : undefined}>
+                      <div className="relative">
+                        <Input
+                          type={showPass ? 'text' : 'password'}
+                          value={clientPassword}
+                          onChange={(e) => setClientPassword(e.target.value)}
+                          placeholder="••••"
+                          autoComplete={clientMode === 'criar' ? 'new-password' : 'current-password'}
+                          className="pr-11"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowPass((v) => !v)}
+                          className="absolute inset-y-0 right-0 grid w-11 place-items-center text-zinc-400 hover:text-zinc-700"
+                          aria-label={showPass ? 'Esconder senha' : 'Mostrar senha'}
+                        >
+                          {showPass ? <EyeOff size={18} /> : <Eye size={18} />}
+                        </button>
+                      </div>
+                    </Field>
+                    {clientMode === 'criar' && (
+                      <Field label="Confirmar senha">
+                        <Input type={showPass ? 'text' : 'password'} value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder="••••" autoComplete="new-password" />
+                      </Field>
+                    )}
+                  </>
+                )}
+
+                {clientMode === 'convidado' ? (
+                  <TableSelect
+                    value={location.table}
+                    onChange={(table) => {
+                      setLocation((l) => ({ ...l, mode: 'mesa', table, tableCode: '' }));
+                      setError('');
+                    }}
+                    code={location.tableCode}
+                    onCode={(tableCode) => {
+                      setLocation((l) => ({ ...l, tableCode }));
                       setError('');
                     }}
                   />
-                </div>
+                ) : (
+                  <div>
+                    <span className="mb-1.5 block text-sm font-medium text-zinc-700">Onde você está?</span>
+                    {clientMode === 'entrar' && location.mode === 'delivery' && (
+                      <p className="mb-2 rounded-lg bg-yellow-50 px-3 py-2 text-xs text-zinc-700 ring-1 ring-yellow-200">
+                        Já pediu delivery antes? Deixe o endereço em branco que usamos o <b>último endereço salvo</b> na sua conta.
+                      </p>
+                    )}
+                    <LocationForm
+                      value={location}
+                      onChange={(d) => {
+                        setLocation(d);
+                        setError('');
+                      }}
+                    />
+                  </div>
+                )}
                 {error && <p className="text-sm font-medium text-red-600">{error}</p>}
                 <Button type="submit" size="lg" className="w-full">
-                  <UtensilsCrossed size={18} /> Acessar Cardápio
+                  {clientMode === 'criar' ? <UserPlus size={18} /> : <UtensilsCrossed size={18} />}
+                  {clientMode === 'criar' ? 'Criar conta e acessar' : 'Acessar Cardápio'}
                 </Button>
-                <p className="text-center text-xs text-zinc-500">Não é preciso senha para fazer pedidos.</p>
+                {clientMode === 'convidado' ? (
+                  <p className="text-center text-xs text-zinc-500">Sem cadastro: só para pedidos no salão. Para delivery, crie uma conta.</p>
+                ) : clientMode === 'entrar' ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPhone(DEMO_CLIENT.phone);
+                      setClientPassword(DEMO_CLIENT.password);
+                      setError('');
+                    }}
+                    className="flex w-full items-center justify-between rounded-lg border border-dashed border-zinc-300 bg-zinc-50 px-3 py-2 text-left text-xs hover:border-yellow-400"
+                  >
+                    <span className="flex items-center gap-1.5 font-semibold text-zinc-600">
+                      <KeyRound size={13} /> Conta de teste
+                    </span>
+                    <code className="text-zinc-600">
+                      {DEMO_CLIENT.phone} / {DEMO_CLIENT.password}
+                    </code>
+                  </button>
+                ) : (
+                  <p className="text-center text-xs text-zinc-500">Com conta, só você vê seus pedidos, de qualquer aparelho.</p>
+                )}
               </form>
             ) : (
               <form onSubmit={submitStaff} className="space-y-4">
