@@ -8,6 +8,10 @@ import Dashboard from './pages/admin/Dashboard';
 import MenuManager from './pages/admin/MenuManager';
 import Reports from './pages/admin/Reports';
 import Settings from './pages/admin/Settings';
+import Coupons from './pages/admin/Coupons';
+import Customers from './pages/admin/Customers';
+import OrdersAdmin from './pages/admin/OrdersAdmin';
+import StoreSettings from './pages/admin/StoreSettings';
 import StaffManager from './pages/admin/StaffManager';
 import Checkout from './pages/Checkout';
 import Login from './pages/Login';
@@ -85,6 +89,10 @@ export default function App() {
         >
           <Route index element={<Dashboard />} />
           <Route path="relatorios" element={<Reports />} />
+          <Route path="pedidos" element={<OrdersAdmin />} />
+          <Route path="clientes" element={<Customers />} />
+          <Route path="cupons" element={<Coupons />} />
+          <Route path="loja" element={<StoreSettings />} />
           <Route path="cardapio" element={<MenuManager />} />
           <Route path="funcionarios" element={<StaffManager />} />
           <Route path="configuracoes" element={<Settings />} />

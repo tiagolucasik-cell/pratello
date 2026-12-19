@@ -19,7 +19,7 @@ export function pointsFor(orders: Order[], clientId: string): PointsInfo {
   let used = 0;
   let pending = 0;
   for (const o of orders) {
-    if (o.clientId !== clientId) continue;
+    if (o.clientId !== clientId || o.cancelledAt) continue;
     used += o.pointsUsed ?? 0;
     if (o.status === 'entregue') earned += pointsEarned(o);
     else pending += pointsEarned(o);

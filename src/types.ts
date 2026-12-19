@@ -161,6 +161,9 @@ export interface Order {
   /** Pratello Pontos usados como desconto neste pedido. */
   pointsUsed?: number;
   pointsDiscount?: number;
+  /** Cancelado pelo admin: some da cozinha e não conta em vendas nem pontos. */
+  cancelledAt?: number;
+  cancelReason?: string;
   createdAt: number;
   updatedAt: number;
 }

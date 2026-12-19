@@ -71,7 +71,7 @@ export default function Orders() {
 
   const columns = useMemo(() => {
     const byStatus = Object.fromEntries(STATUS_FLOW.map((s) => [s, [] as typeof orders])) as Record<OrderStatus, typeof orders>;
-    for (const o of orders) byStatus[o.status].push(o);
+    for (const o of orders) if (!o.cancelledAt) byStatus[o.status].push(o);
     STATUS_FLOW.forEach((s) => byStatus[s].sort((a, b) => a.createdAt - b.createdAt));
     // Entregues: apenas os de hoje, mais recentes primeiro
     byStatus.entregue = byStatus.entregue.filter((o) => isToday(o.updatedAt)).sort((a, b) => b.updatedAt - a.updatedAt);

@@ -16,6 +16,7 @@ import {
   Square,
   Star,
   UtensilsCrossed,
+  XCircle,
   type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -106,7 +107,7 @@ export default function OrderTracking() {
 
   // modo apresentação: avança as etapas sozinho
   useEffect(() => {
-    if (!simulate || !order) return;
+    if (!simulate || !order || order.cancelledAt) return;
     if (order.status === 'entregue') return setSimulate(false);
     if (typing !== null) return;
     const delay = order.status === 'pronto' ? (order.location.mode === 'delivery' ? Math.max(0, RIDE_MS - (Date.now() - order.updatedAt)) + 400 : 4000) : SIM_DELAY[order.status]!;
@@ -137,6 +138,7 @@ export default function OrderTracking() {
   const courier = useMemo(() => courierStateFor(order), [order]);
 
   if (!order || session?.type !== 'cliente' || order.clientId !== session.clientId) return <Navigate to="/cardapio" replace />;
+  if (order.cancelledAt) return <CancelledOrder number={order.number} reason={order.cancelReason} total={order.total} pointsUsed={order.pointsUsed} />;
 
   const isDelivery = order.location.mode === 'delivery';
   const kind = isDelivery ? 'delivery' : 'mesa';
@@ -468,6 +470,28 @@ function MesaHero({ status }: { status: OrderStatus }) {
         [0, 1, 2].map((i) => (
           <span key={i} className="track-steam absolute top-6 h-6 w-1.5 rounded-full bg-white/40" style={{ left: `calc(50% + ${(i - 1) * 14}px)`, animationDelay: `${i * 300}ms` }} />
         ))}
+    </div>
+  );
+}
+
+/** Pedido cancelado pelo restaurante. */
+function CancelledOrder({ number, reason, total, pointsUsed }: { number: number; reason?: string; total: number; pointsUsed?: number }) {
+  return (
+    <div className="grid min-h-screen place-items-center bg-zinc-100 px-4">
+      <div className="w-full max-w-md rounded-3xl bg-white p-8 text-center shadow-sm" data-cancelled>
+        <span className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-red-100 text-red-600">
+          <XCircle size={34} />
+        </span>
+        <h1 className="mt-4 text-2xl font-extrabold text-zinc-900">Pedido #{number} cancelado</h1>
+        <p className="mt-2 text-sm text-zinc-600">
+          O restaurante cancelou este pedido{reason ? <> pelo motivo: <b className="text-zinc-800">{reason}</b></> : ''}. Se você já pagou{' '}
+          {formatPrice(total)}, o valor será devolvido.
+        </p>
+        {!!pointsUsed && <p className="mt-2 text-sm font-semibold text-green-700">Seus {pointsUsed} pontos voltaram para a sua conta.</p>}
+        <Link to="/cardapio" className="mt-6 inline-flex rounded-xl bg-yellow-400 px-5 py-3 font-semibold text-zinc-900 hover:bg-yellow-500">
+          Voltar ao cardápio
+        </Link>
+      </div>
     </div>
   );
 }

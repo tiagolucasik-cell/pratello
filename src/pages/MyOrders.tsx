@@ -16,8 +16,8 @@ export default function MyOrders() {
   const navigate = useNavigate();
   const clientId = session?.type === 'cliente' ? session.clientId : '';
   const mine = useMemo(() => orders.filter((o) => o.clientId === clientId).sort((a, b) => b.createdAt - a.createdAt), [orders, clientId]);
-  const active = mine.filter((o) => o.status !== 'entregue');
-  const past = mine.filter((o) => o.status === 'entregue');
+  const active = mine.filter((o) => o.status !== 'entregue' && !o.cancelledAt);
+  const past = mine.filter((o) => o.status === 'entregue' || o.cancelledAt);
 
   const reorder = (o: Order) => {
     o.items.forEach((it) => {
@@ -140,13 +140,13 @@ export default function MyOrders() {
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="font-bold text-zinc-900">
-                        {trackingLabel(o)} · <span className="font-semibold text-zinc-500">{formatWhen(o.updatedAt)}</span>
+                        {o.cancelledAt ? <span className="text-red-600">Cancelado</span> : trackingLabel(o)} · <span className="font-semibold text-zinc-500">{formatWhen(o.updatedAt)}</span>
                       </p>
                       <p className="truncate text-xs text-zinc-500">
                         #{o.number} · {o.items.map((it) => `${it.quantity}x ${it.name}${itemDetail(it) ? ` (${itemDetail(it)})` : ''}`).join(', ')}
                       </p>
                       <p className="truncate text-xs text-zinc-400">{formatLocation(o.location)}</p>
-                      {o.rating ? (
+                      {o.cancelledAt ? null : o.rating ? (
                         <span className="mt-1 flex gap-0.5" aria-label={`Avaliado com ${o.rating} estrelas`}>
                           {[1, 2, 3, 4, 5].map((n) => (
                             <Star key={n} size={13} className={n <= o.rating! ? 'text-yellow-400' : 'text-zinc-300'} fill="currentColor" />

@@ -113,9 +113,9 @@ const addr = (cep: string, street: string, number: string, district: string, com
 
 /** Contas de cliente de exemplo (senha 1234) — os pedidos de exemplo com telefone são delas. */
 export const seedCustomers: Customer[] = [
-  { id: 'c-tel-11966664321', name: 'Rafael Souza', phone: '11966664321', password: '1234', createdAt: 0, addresses: [addr('05407-002', 'Rua Cardeal Arcoverde', '450', 'Pinheiros', 'Casa 2')] },
-  { id: 'c-tel-11988881234', name: 'Pedro Almeida', phone: '11988881234', password: '1234', createdAt: 0, addresses: [addr('04538-132', 'Rua das Flores', '123', 'Itaim Bibi', '')] },
-  { id: 'c-tel-11977772020', name: 'João Pereira', phone: '11977772020', password: '1234', createdAt: 0, addresses: [addr('01310-100', 'Av. Paulista', '1000', 'Bela Vista', 'Apto 52')] },
+  { id: 'c-tel-11966664321', name: 'Rafael Souza', phone: '11966664321', password: '1234', createdAt: Date.now() - 40 * 86_400_000, addresses: [addr('05407-002', 'Rua Cardeal Arcoverde', '450', 'Pinheiros', 'Casa 2')] },
+  { id: 'c-tel-11988881234', name: 'Pedro Almeida', phone: '11988881234', password: '1234', createdAt: Date.now() - 40 * 86_400_000, addresses: [addr('04538-132', 'Rua das Flores', '123', 'Itaim Bibi', '')] },
+  { id: 'c-tel-11977772020', name: 'João Pereira', phone: '11977772020', password: '1234', createdAt: Date.now() - 40 * 86_400_000, addresses: [addr('01310-100', 'Av. Paulista', '1000', 'Bela Vista', 'Apto 52')] },
 ];
 
 /* ---------- Pedidos de exemplo ---------- */
@@ -158,7 +158,9 @@ export function createSeedOrders(): Order[] {
       updatedAt: createdAt,
     };
   });
-  return [...createHistory(now), ...today];
+  const history = createHistory(now);
+  today.forEach((o) => (o.number += history.length - 100));
+  return [...history, ...today];
 }
 
 /* ---------- Histórico dos últimos 30 dias (relatórios, pontos e "Meus pedidos") ---------- */
@@ -230,9 +232,10 @@ function createHistory(now: number): Order[] {
       });
     }
   }
-  // números antes dos pedidos de hoje (#101 em diante)
+  // numerados pela data; os pedidos de hoje continuam a sequência (ver createSeedOrders)
+  out.sort((a, b) => a.createdAt - b.createdAt);
   out.forEach((o, i) => {
-    o.number = 101 - out.length + i;
+    o.number = i + 1;
     if (o.rating) o.ratedAt = o.updatedAt + 3_600_000;
   });
   return out;

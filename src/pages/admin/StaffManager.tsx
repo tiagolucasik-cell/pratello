@@ -1,4 +1,4 @@
-import { Pencil, Plus, ShieldCheck, Trash2, UserRound } from 'lucide-react';
+import { Eye, EyeOff, Pencil, Plus, ShieldCheck, Trash2, UserRound } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import Modal from '../../components/Modal';
 import { Button, Field, Input, Select } from '../../components/ui';
@@ -20,11 +20,13 @@ export default function StaffManager() {
   const [form, setForm] = useState<FormState | null>(null);
   const [error, setError] = useState('');
   const [listError, setListError] = useState('');
+  const [showPass, setShowPass] = useState(false);
 
   const myId = session?.type === 'staff' ? session.userId : '';
 
   const open = (u?: StaffUser) => {
     setError('');
+    setShowPass(!u);
     setForm(u ? { ...u } : { name: '', role: 'funcionario', login: '', password: '' });
   };
 
@@ -51,7 +53,7 @@ export default function StaffManager() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-zinc-900">Gerenciar Funcionários</h1>
-          <p className="text-sm text-zinc-600">{users.length} pessoas com acesso à área da equipe</p>
+          <p className="text-sm text-zinc-600">{users.length} pessoas com acesso · {users.filter((u) => u.role === 'admin').length} administradores</p>
         </div>
         <Button onClick={() => open()}>
           <Plus size={18} /> Novo funcionário
@@ -107,7 +109,23 @@ export default function StaffManager() {
               <Input value={form.login} onChange={(e) => set('login', e.target.value)} placeholder="nome@pratello.com" autoComplete="off" />
             </Field>
             <Field label="Senha">
-              <Input value={form.password} onChange={(e) => set('password', e.target.value)} autoComplete="new-password" />
+              <div className="relative">
+                <Input
+                  type={showPass ? 'text' : 'password'}
+                  value={form.password}
+                  onChange={(e) => set('password', e.target.value)}
+                  autoComplete="new-password"
+                  className="pr-11"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPass((v) => !v)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100"
+                  aria-label={showPass ? 'Esconder senha' : 'Mostrar senha'}
+                >
+                  {showPass ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
             </Field>
             {error && <p className="text-sm font-medium text-red-600">{error}</p>}
             <div className="flex justify-end gap-2 pt-2">

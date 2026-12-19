@@ -3,9 +3,9 @@
  * Entende a pergunta por palavras-chave e responde com os dados do próprio app
  * (pedidos do cliente, cardápio, cupons, regras de frete e pagamento).
  */
-import { FREE_DELIVERY_FROM } from '../data/mockData';
 import type { Order, Product } from '../types';
-import { COUPONS } from './checkout';
+import { getCoupons, isCouponActive } from './checkout';
+import { getStore } from './store';
 import { formatPrice, formatTime, trackingLabel } from './format';
 
 export interface BotContext {
@@ -133,7 +133,7 @@ function deliveryCode(ctx: BotContext): BotReply {
 }
 
 function coupons(): BotReply {
-  const lines = COUPONS.map((c) => `• ${c.code}: ${c.title} (${c.description}), até ${c.validUntil}`);
+  const lines = getCoupons().filter(isCouponActive).map((c) => `• ${c.code}: ${c.title} (${c.description}), até ${c.validUntil}`);
   return {
     text: `Cupons disponíveis:\n${lines.join('\n')}\n\nVocê pode usar 1 cupom de desconto + 1 de frete no mesmo pedido. Escolha na tela de pagamento.`,
     link: { to: '/checkout', label: 'Ir para o pagamento' },
@@ -145,7 +145,7 @@ function shipping(): BotReply {
   return {
     text:
       `O frete é calculado pela distância do seu CEP: R$ 4,90 + R$ 0,90 por km.\n` +
-      `• Padrão: grátis em pedidos acima de ${formatPrice(FREE_DELIVERY_FROM)}\n` +
+      `• Padrão: grátis em pedidos acima de ${formatPrice(getStore().freeFrom)}\n` +
       `• Expressa: chega mais rápido, por + R$ 6,00\n` +
       `• Na mesa não tem frete.\n\nDica: os cupons FRETEGRATIS e FRETE50 abatem o frete.`,
     chips: ['Cupons', 'Pagamento'],

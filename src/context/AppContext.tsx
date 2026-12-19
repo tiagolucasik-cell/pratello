@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { DELIVERY_FEE, FREE_DELIVERY_FROM, categories, createSeedOrders, seedCustomers, seedProducts, seedUsers, visualCategories } from '../data/mockData';
+import { DELIVERY_FEE, categories, createSeedOrders, seedCustomers, seedProducts, seedUsers, visualCategories } from '../data/mockData';
 import type { Address, CartItem, Extra, Category, Customer, Order, TableSession, OrderChannel, Payment, Product, ServiceLocation, Session, ShippingId, StaffUser, VisualCategory } from '../types';
-import { computeCheckout, type CheckoutSummary } from '../utils/checkout';
+import { computeCheckout, couponStore, couponUses, type CheckoutSummary } from '../utils/checkout';
+import { getStore, storeStatus, useStoreConfig } from '../utils/store';
 import { cartKey, extrasFor } from '../utils/extras';
 import { pointsFor, type PointsInfo } from '../utils/loyalty';
 import { joinTable, leaveTables, seedTablesFrom } from '../utils/tables';
@@ -133,6 +134,8 @@ interface AppContextValue {
   products: Product[];
   users: StaffUser[];
   orders: Order[];
+  /** Contas de clientes (admin). */
+  customers: Customer[];
   session: Session | null;
   currentUser: StaffUser | null;
 
@@ -175,11 +178,17 @@ interface AppContextValue {
   /** Confirma a entrega de um delivery conferindo o código do cliente. */
   deliverOrder: (orderId: string, code: string) => boolean;
   markOrderPaid: (orderId: string) => void;
+  /** Admin: cancela o pedido (sai da cozinha, não conta em vendas e devolve os pontos usados). */
+  cancelOrder: (orderId: string, reason: string) => void;
   rateOrder: (orderId: string, rating: number) => void;
 
   saveProduct: (input: ProductInput) => void;
   deleteProduct: (id: string) => void;
   toggleProductAvailability: (id: string) => void;
+  /** Liga/desliga vários pratos de uma vez (ex.: uma categoria inteira). */
+  setProductsAvailability: (ids: string[], available: boolean) => void;
+  /** Admin: remove a conta do cliente (os pedidos continuam no histórico). */
+  deleteCustomer: (id: string) => void;
 
   saveUser: (input: UserInput) => string | null;
   deleteUser: (id: string) => string | null;
@@ -354,7 +363,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const cartCount = cartLines.reduce((s, l) => s + l.quantity, 0);
   const subtotal = Math.round(cartLines.reduce((s, l) => s + l.quantity * l.unitPrice, 0) * 100) / 100;
   const isDelivery = session?.type === 'cliente' && session.location.mode === 'delivery';
-  const deliveryFee = isDelivery && subtotal > 0 && subtotal < FREE_DELIVERY_FROM ? DELIVERY_FEE : 0;
+  const store = useStoreConfig();
+  const deliveryFee = isDelivery && subtotal > 0 && !(store.freeFrom > 0 && subtotal >= store.freeFrom) ? DELIVERY_FEE : 0;
   const cartTotal = subtotal + deliveryFee;
 
   const addToCart = useCallback(
@@ -405,6 +415,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const placeOrder = useCallback(
     ({ location, channel, phone, notes, payment: { pixPaid, ...payment }, shipping, couponCodes, tableCode, usePoints }: CheckoutDetails) => {
       if (session?.type !== 'cliente' || cartLines.length === 0) return 'Seu carrinho está vazio.';
+      const st = getStore();
+      const shipped = channel === 'whatsapp' || location.mode === 'delivery';
+      if (!storeStatus(st).open) return st.closedMessage || 'O restaurante está fechado agora.';
+      if (shipped && !st.deliveryEnabled) return 'A entrega está pausada no momento.';
+      if (shipped && st.minOrder > 0 && subtotal < st.minOrder) return 'Pedido abaixo do mínimo para entrega.';
       const tableErr = claimLocation(location, { clientId: session.clientId, name: session.name }, tableCode);
       if (tableErr) return tableErr;
       const summary: CheckoutSummary = computeCheckout({
@@ -414,6 +429,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         cep: location.mode === 'delivery' ? location.address.cep : '',
         shipping,
         couponCodes,
+        uses: couponUses(orders),
         pointsBalance: usePoints && !session.guest ? pointsFor(orders, session.clientId).balance : 0,
       });
       const now = Date.now();
@@ -493,6 +509,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [setOrders],
   );
 
+  const cancelOrder = useCallback(
+    (orderId: string, reason: string) =>
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId && !o.cancelledAt ? { ...o, cancelledAt: Date.now(), cancelReason: reason.trim() || undefined, updatedAt: Date.now() } : o)),
+      ),
+    [setOrders],
+  );
+
+  const deleteCustomer = useCallback((id: string) => setCustomers((prev) => prev.filter((c) => c.id !== id)), [setCustomers]);
+
   /* Cardápio */
   const saveProduct = useCallback(
     (input: ProductInput) =>
@@ -511,6 +537,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const toggleProductAvailability = useCallback(
     (id: string) => setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, available: !p.available } : p))),
+    [setProducts],
+  );
+
+  const setProductsAvailability = useCallback(
+    (ids: string[], available: boolean) => setProducts((prev) => prev.map((p) => (ids.includes(p.id) ? { ...p, available } : p))),
     [setProducts],
   );
 
@@ -554,6 +585,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const resetDemoData = useCallback(() => {
     setProducts(seedProducts);
+    couponStore.reset();
     const seedOrders = createSeedOrders();
     setOrders(seedOrders);
     setTables(seedTablesFrom(seedOrders));
@@ -571,6 +603,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     products,
     users,
     orders,
+    customers,
     session,
     currentUser,
     loginClient,
@@ -598,10 +631,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     advanceOrder,
     deliverOrder,
     markOrderPaid,
+    cancelOrder,
     rateOrder,
     saveProduct,
     deleteProduct,
     toggleProductAvailability,
+    setProductsAvailability,
+    deleteCustomer,
     saveUser,
     deleteUser,
     resetDemoData,

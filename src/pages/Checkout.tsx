@@ -8,9 +8,9 @@ import PaymentSelector, { draftToPayment, emptyPayment, type PaymentDraft } from
 import ProductImage from '../components/ProductImage';
 import { Button, Field, Input, Textarea } from '../components/ui';
 import { useApp } from '../context/AppContext';
-import { FREE_DELIVERY_FROM } from '../data/mockData';
 import type { Address, ShippingId } from '../types';
-import { COUPONS, computeCheckout, couponProblem, findCoupon, type CheckoutMode, type Coupon } from '../utils/checkout';
+import { computeCheckout, couponProblem, couponUses, findCoupon, isCouponActive, useCoupons, type CheckoutMode, type Coupon } from '../utils/checkout';
+import { useStoreStatus } from '../utils/store';
 import { itemDetail } from '../utils/extras';
 import { formatPrice } from '../utils/format';
 import { REDEEM_STEP, REDEEM_VALUE } from '../utils/loyalty';
@@ -50,7 +50,10 @@ function Section({ title, icon, action, children }: { title: string; icon: React
 }
 
 export default function Checkout() {
-  const { session, cartLines, subtotal, placeOrder, savedAddresses, forgetAddress, points } = useApp();
+  const { session, cartLines, subtotal, placeOrder, savedAddresses, forgetAddress, points, orders } = useApp();
+  const allCoupons = useCoupons();
+  const store = useStoreStatus();
+  const uses = useMemo(() => couponUses(orders), [orders]);
   const navigate = useNavigate();
   const client = session?.type === 'cliente' ? session : null;
   const initial = toDraft(client?.location);
@@ -71,12 +74,15 @@ export default function Checkout() {
 
   const summary = useMemo(
     () =>
-      computeCheckout({ subtotal, mode, payment: payment.method, cep: address.cep, shipping, couponCodes, pointsBalance: usePoints ? points?.balance ?? 0 : 0 }),
-    [subtotal, mode, payment.method, address.cep, shipping, couponCodes, usePoints, points],
+      computeCheckout({ subtotal, mode, payment: payment.method, uses, cep: address.cep, shipping, couponCodes, pointsBalance: usePoints ? points?.balance ?? 0 : 0 }),
+    // allCoupons/store.config: recalcula quando o admin muda cupons ou taxas
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [subtotal, mode, payment.method, address.cep, shipping, couponCodes, usePoints, points, uses, allCoupons, store.config],
   );
 
-  const ctx = { subtotal, mode, payment: payment.method };
-  const availableCount = COUPONS.filter((c) => !couponProblem(c, ctx)).length;
+  const ctx = { subtotal, mode, payment: payment.method, uses };
+  const activeCoupons = allCoupons.filter(isCouponActive);
+  const availableCount = activeCoupons.filter((c) => !couponProblem(c, ctx)).length;
   const isShipped = mode !== 'mesa';
   const itemCount = cartLines.reduce((s, l) => s + l.quantity, 0);
 
@@ -92,6 +98,10 @@ export default function Checkout() {
   const submit = () => {
     const location = draftToLocation({ mode: mode === 'mesa' ? 'mesa' : 'delivery', table, address });
     if (typeof location === 'string') return setError(location);
+    if (!store.open) return setError(store.config.closedMessage || 'O restaurante está fechado agora.');
+    if (isShipped && !store.config.deliveryEnabled) return setError('A entrega está pausada no momento. Peça na mesa ou tente mais tarde.');
+    if (isShipped && store.config.minOrder > 0 && subtotal < store.config.minOrder)
+      return setError(`O pedido mínimo para entrega é ${formatPrice(store.config.minOrder)}.`);
     if (isShipped && session?.type === 'cliente' && session.guest) return setError('Para delivery, saia e crie uma conta (com senha). Convidados pedem só na mesa.');
     if (isShipped && phone.replace(/\D/g, '').length < 10) return setError('Informe um telefone com DDD para contato.');
     if (summary.invalid.length) return setError('Remova os cupons que não valem para este pedido.');
@@ -175,6 +185,23 @@ export default function Checkout() {
 
       <div className="mx-auto grid max-w-6xl gap-4 px-4 py-5 sm:px-6 lg:grid-cols-[1fr_360px] lg:items-start">
         <main className="min-w-0 space-y-4">
+          {(!store.open || (isShipped && !store.config.deliveryEnabled)) && (
+            <div data-store-closed className="flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+              <AlertCircle size={18} className="mt-0.5 shrink-0" />
+              <p>
+                <b>{!store.open ? store.label : 'Entrega pausada'}.</b>{' '}
+                {!store.open ? store.config.closedMessage : 'No momento só aceitamos pedidos na mesa.'}
+              </p>
+            </div>
+          )}
+          {store.open && isShipped && store.config.deliveryEnabled && store.config.minOrder > subtotal && (
+            <div className="flex items-start gap-3 rounded-2xl border border-yellow-300 bg-yellow-50 p-4 text-sm text-zinc-800">
+              <AlertCircle size={18} className="mt-0.5 shrink-0" />
+              <p>
+                Pedido mínimo para entrega: <b>{formatPrice(store.config.minOrder)}</b>. Faltam {formatPrice(store.config.minOrder - subtotal)}.
+              </p>
+            </div>
+          )}
           {/* Como receber */}
           <section className="overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-zinc-200">
             <div className="h-1.5" style={STRIPES} />
@@ -325,9 +352,9 @@ export default function Checkout() {
                       );
                     })}
                   </div>
-                  {!summary.options[0].freeByMinimum && (
+                  {!summary.options[0].freeByMinimum && store.config.freeFrom > 0 && (
                     <p className="mt-2 text-xs text-zinc-500">
-                      Faltam <b className="text-zinc-700">{formatPrice(FREE_DELIVERY_FROM - subtotal)}</b> para frete grátis na entrega Padrão.
+                      Faltam <b className="text-zinc-700">{formatPrice(store.config.freeFrom - subtotal)}</b> para frete grátis na entrega Padrão.
                     </p>
                   )}
                 </>
@@ -506,6 +533,7 @@ interface CouponModalProps {
 }
 
 function CouponModal({ open, onClose, selected, ctx, onToggle }: CouponModalProps) {
+  const coupons = useCoupons().filter(isCouponActive);
   const [code, setCode] = useState('');
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -524,7 +552,7 @@ function CouponModal({ open, onClose, selected, ctx, onToggle }: CouponModalProp
       <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-zinc-500">{title}</p>
       <p className="-mt-1 mb-2 text-[11px] text-zinc-400">Escolha 1 cupom</p>
       <div className="space-y-2.5">
-        {COUPONS.filter((c) => c.kind === kind).map((c) => (
+        {coupons.filter((c) => c.kind === kind).map((c) => (
           <VoucherCard key={c.code} coupon={c} active={selected.includes(c.code)} problem={couponProblem(c, ctx)} onClick={() => onToggle(c)} />
         ))}
       </div>

@@ -34,7 +34,7 @@ export default function Reports() {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const from = today.getTime() - (period - 1) * 86_400_000;
-    const inRange = orders.filter((o) => o.createdAt >= from);
+    const inRange = orders.filter((o) => o.createdAt >= from && !o.cancelledAt);
 
     const days: Day[] = Array.from({ length: period }, (_, i) => {
       const start = from + i * 86_400_000;

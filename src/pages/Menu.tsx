@@ -12,6 +12,7 @@ import ProductModal from '../components/ProductModal';
 import ThemeToggle from '../components/ThemeToggle';
 import { Button } from '../components/ui';
 import { useApp } from '../context/AppContext';
+import { useStoreStatus } from '../utils/store';
 import type { CategoryId, Order, Product, TagId } from '../types';
 import { discountPercent, formatLocation, formatPrice, STATUS_STEP, trackingLabel } from '../utils/format';
 
@@ -122,6 +123,7 @@ export default function Menu() {
   const tagName = visualCategories.find((c) => c.id === tag)?.name;
   const chipName = chips.find((c) => c.id === chip)?.label;
   const isDelivery = client?.location.mode === 'delivery';
+  const store = useStoreStatus();
   const myTable =
     client?.location.mode === 'mesa' ? tables.find((t) => t.table === (client.location as { table: string }).table && t.clientIds.includes(client.clientId)) : undefined;
 
@@ -192,6 +194,15 @@ export default function Menu() {
 
       <div className="mx-auto grid max-w-[1400px] gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[1fr_380px]">
         <main className="min-w-0 pb-24 lg:pb-0">
+          {(!store.open || (isDelivery && !store.config.deliveryEnabled)) && (
+            <div data-store-closed className="mb-4 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+              <Lock size={18} className="mt-0.5 shrink-0" />
+              <div>
+                <p className="font-bold">{!store.open ? store.label : 'Entrega pausada no momento'}</p>
+                <p>{!store.open ? store.config.closedMessage : 'Você pode montar o pedido, mas só vai conseguir finalizar quando a entrega voltar.'}</p>
+              </div>
+            </div>
+          )}
           {/* Banner */}
           <section className="relative overflow-hidden rounded-2xl bg-zinc-900 p-6 sm:p-8">
             <div className="absolute -right-10 -top-10 h-48 w-48 rounded-full bg-yellow-400/20" />
@@ -204,7 +215,7 @@ export default function Menu() {
                 Combo Pratello Burger + Batata <span className="text-yellow-400">com 15% off</span>
               </h2>
               <p className="mt-2 text-sm text-zinc-300">
-                Olá, {client?.name.split(' ')[0]}! {isDelivery ? 'Entregamos na sua casa — frete grátis acima de R$ 100.' : 'Peça direto da mesa e acompanhe o preparo em tempo real.'}
+                Olá, {client?.name.split(' ')[0]}! {isDelivery ? `Entregamos na sua casa${store.config.freeFrom > 0 ? ` — frete grátis acima de ${formatPrice(store.config.freeFrom)}` : ''}.` : 'Peça direto da mesa e acompanhe o preparo em tempo real.'}
               </p>
               {myTable && (
                 <p className="mt-4 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-white/10 px-3 py-2 text-sm text-white ring-1 ring-white/15">

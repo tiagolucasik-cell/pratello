@@ -1,5 +1,5 @@
-import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
-import { useMemo, useState, type FormEvent } from 'react';
+import { Copy, ImageUp, Pause, Pencil, Play, Plus, Search, Trash2 } from 'lucide-react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import Modal from '../../components/Modal';
 import ProductImage from '../../components/ProductImage';
 import { Button, Field, Input, Select, Textarea } from '../../components/ui';
@@ -42,6 +42,28 @@ const emptyForm: FormState = {
 
 const money = (v?: number) => (v ? v.toFixed(2).replace('.', ',') : '');
 
+/** Reduz a foto (máx. 640 px, JPEG) para caber no armazenamento do navegador. */
+function resizeImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('read'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('image'));
+      img.onload = () => {
+        const scale = Math.min(1, 640 / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.8));
+      };
+      img.src = reader.result as string;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 const toForm = (p: Product): FormState => ({
   ...p,
   price: money(p.price),
@@ -52,7 +74,9 @@ const toForm = (p: Product): FormState => ({
 });
 
 export default function MenuManager() {
-  const { products, categories, visualCategories, saveProduct, deleteProduct, toggleProductAvailability } = useApp();
+  const { products, categories, visualCategories, saveProduct, deleteProduct, toggleProductAvailability, setProductsAvailability } = useApp();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
   const [form, setForm] = useState<FormState | null>(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -108,6 +132,29 @@ export default function MenuManager() {
     setForm(null);
   };
 
+  const duplicate = (p: Product) => {
+    const { id: _id, ...rest } = p;
+    void _id;
+    saveProduct({ ...rest, name: `${p.name} (cópia)`, available: false, popular: false });
+  };
+
+  const upload = async (file?: File) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) return setError('Escolha um arquivo de imagem (JPG, PNG…).');
+    setUploading(true);
+    try {
+      set('image', await resizeImage(file));
+      setError('');
+    } catch {
+      setError('Não foi possível ler essa imagem.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const catList = cat === 'todas' ? [] : products.filter((p) => p.category === cat);
+  const catAllOff = catList.length > 0 && catList.every((p) => !p.available);
+
   const remove = (p: Product) => {
     if (confirm(`Excluir "${p.name}" do cardápio?`)) deleteProduct(p.id);
   };
@@ -142,6 +189,21 @@ export default function MenuManager() {
           ))}
         </Select>
       </div>
+      {cat !== 'todas' && catList.length > 0 && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white p-3 text-sm ring-1 ring-zinc-200">
+          <span className="text-zinc-600">
+            <b className="text-zinc-900">{catName(cat)}</b>: {catList.filter((p) => p.available).length} de {catList.length} disponíveis
+          </span>
+          <Button
+            variant={catAllOff ? 'primary' : 'outline'}
+            size="sm"
+            data-category-toggle
+            onClick={() => setProductsAvailability(catList.map((p) => p.id), catAllOff)}
+          >
+            {catAllOff ? <Play size={14} /> : <Pause size={14} />} {catAllOff ? 'Ativar categoria inteira' : 'Pausar categoria inteira'}
+          </Button>
+        </div>
+      )}
 
       <div className="mt-4 overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
         {list.length === 0 && <p className="p-8 text-center text-sm text-zinc-500">Nenhum prato encontrado.</p>}
@@ -176,6 +238,9 @@ export default function MenuManager() {
                 <div className="flex gap-1">
                   <Button variant="ghost" size="sm" onClick={() => open(p)} aria-label={`Editar ${p.name}`}>
                     <Pencil size={16} />
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => duplicate(p)} aria-label={`Duplicar ${p.name}`} title="Duplicar">
+                    <Copy size={16} />
                   </Button>
                   <Button variant="danger" size="sm" onClick={() => remove(p)} aria-label={`Excluir ${p.name}`}>
                     <Trash2 size={16} />
@@ -238,12 +303,34 @@ export default function MenuManager() {
                 })}
               </div>
             </div>
-            <Field label="URL da imagem">
+            <div>
+              <span className="mb-1.5 block text-sm font-medium text-zinc-700">Foto</span>
               <div className="flex gap-3">
-                <Input value={form.image} onChange={(e) => set('image', e.target.value)} placeholder="https://…" />
-                <ProductImage src={form.image} alt="Prévia" className="h-11 w-11 shrink-0 rounded-lg" />
+                <ProductImage src={form.image} alt="Prévia" className="h-20 w-20 shrink-0 rounded-xl" />
+                <div className="min-w-0 flex-1 space-y-2">
+                  <Button type="button" variant="outline" size="sm" onClick={() => fileRef.current?.click()} disabled={uploading}>
+                    <ImageUp size={16} /> {uploading ? 'Carregando…' : 'Enviar foto do computador'}
+                  </Button>
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    data-image-upload
+                    onChange={(e) => {
+                      void upload(e.target.files?.[0]);
+                      e.target.value = '';
+                    }}
+                  />
+                  <Input
+                    value={form.image.startsWith('data:') ? '' : form.image}
+                    onChange={(e) => set('image', e.target.value)}
+                    placeholder={form.image.startsWith('data:') ? 'Foto enviada do computador ✓' : 'ou cole a URL da imagem: https://…'}
+                    aria-label="URL da imagem"
+                  />
+                </div>
               </div>
-            </Field>
+            </div>
             <Field label="Ingredientes" hint="Separados por vírgula — usados na busca do cliente.">
               <Input value={form.ingredients} onChange={(e) => set('ingredients', e.target.value)} placeholder="queijo, tomate, manjericão" />
             </Field>

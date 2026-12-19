@@ -3,10 +3,11 @@
  * Funções puras — usadas pela tela de pagamento e pelo contexto na hora de gravar o pedido,
  * então o valor mostrado é sempre o mesmo valor salvo.
  */
-import { FREE_DELIVERY_FROM } from '../data/mockData';
 import type { PaymentMethod, ShippingId } from '../types';
 import { formatPrice } from './format';
 import { pointsRedemption } from './loyalty';
+import { getStore } from './store';
+import { syncedStore } from './synced';
 
 /** Mesa = salão; delivery = entrega pelo app; whatsapp = entrega com pedido enviado pelo WhatsApp. */
 export type CheckoutMode = 'mesa' | 'delivery' | 'whatsapp';
@@ -31,12 +32,13 @@ export interface ShippingOption {
 }
 
 export function shippingOptions(km: number, subtotal: number): ShippingOption[] {
-  const base = Math.round((4.9 + km * 0.9) * 100) / 100;
-  const freeStd = subtotal >= FREE_DELIVERY_FROM;
+  const st = getStore();
+  const base = Math.round((st.baseFee + km * st.perKm) * 100) / 100;
+  const freeStd = st.freeFrom > 0 && subtotal >= st.freeFrom;
   const extra = Math.ceil(km * 2);
   return [
     { id: 'padrao', name: 'Padrão', eta: `${35 + extra}-${50 + extra} min`, fee: freeStd ? 0 : base, freeByMinimum: freeStd },
-    { id: 'expressa', name: 'Expressa', eta: `${18 + extra}-${28 + extra} min`, fee: Math.round((base + 6) * 100) / 100, freeByMinimum: false },
+    { id: 'expressa', name: 'Expressa', eta: `${18 + extra}-${28 + extra} min`, fee: Math.round((base + st.expressExtra) * 100) / 100, freeByMinimum: false },
   ];
 }
 
@@ -55,9 +57,13 @@ export interface Coupon {
   modes?: CheckoutMode[];
   payment?: PaymentMethod;
   validUntil: string;
+  /** false = pausado pelo admin (não aparece nem vale no checkout). */
+  active?: boolean;
+  /** Limite de usos no total (vazio = sem limite). */
+  maxUses?: number;
 }
 
-export const COUPONS: Coupon[] = [
+export const DEFAULT_COUPONS: Coupon[] = [
   { code: 'FRETEGRATIS', kind: 'frete', title: 'Frete grátis', description: 'Até R$ 12 de desconto no frete', minSubtotal: 30, amount: 12, modes: ['delivery', 'whatsapp'], validUntil: '30/11' },
   { code: 'FRETE50', kind: 'frete', title: '50% off no frete', description: 'Metade do frete, sem valor mínimo', minSubtotal: 0, percent: 50, modes: ['delivery', 'whatsapp'], validUntil: '15/12' },
   { code: 'BEMVINDO10', kind: 'desconto', title: '10% OFF', description: 'Desconto máximo de R$ 20', minSubtotal: 40, percent: 10, maxDiscount: 20, validUntil: '31/12' },
@@ -67,7 +73,14 @@ export const COUPONS: Coupon[] = [
   { code: 'ZAP10', kind: 'desconto', title: 'R$ 10 OFF no WhatsApp', description: 'Pedidos enviados pelo WhatsApp', minSubtotal: 50, amount: 10, modes: ['whatsapp'], validUntil: '20/12' },
 ];
 
-export const findCoupon = (code: string) => COUPONS.find((c) => c.code === code.trim().toUpperCase());
+/** Cupons editáveis no admin (localStorage, sincronizado entre abas). */
+export const couponStore = syncedStore<Coupon[]>('pratello:v2:coupons', () => DEFAULT_COUPONS);
+export const getCoupons = () => couponStore.get();
+export const useCoupons = () => couponStore.use();
+export const isCouponActive = (c: Coupon) => c.active !== false;
+
+/** Só encontra cupons ativos — pausados não valem. */
+export const findCoupon = (code: string) => getCoupons().find((c) => c.code === code.trim().toUpperCase() && isCouponActive(c));
 
 const MODE_LABEL: Record<CheckoutMode, string> = { mesa: 'na mesa', delivery: 'no delivery', whatsapp: 'no WhatsApp' };
 const PAY_LABEL: Record<PaymentMethod, string> = { pix: 'Pix', cartao: 'cartão', dinheiro: 'dinheiro' };
@@ -76,10 +89,20 @@ interface CouponContext {
   subtotal: number;
   mode: CheckoutMode;
   payment: PaymentMethod | null;
+  /** Quantas vezes cada cupom já foi usado (para o limite de usos). */
+  uses?: Record<string, number>;
+}
+
+/** Usos de cada cupom em pedidos não cancelados. */
+export function couponUses(orders: { coupons?: string[]; cancelledAt?: number }[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const o of orders) if (!o.cancelledAt) for (const c of o.coupons ?? []) out[c] = (out[c] ?? 0) + 1;
+  return out;
 }
 
 /** Motivo pelo qual o cupom não vale agora, ou `null` se pode ser usado. */
 export function couponProblem(c: Coupon, ctx: CouponContext): string | null {
+  if (c.maxUses && (ctx.uses?.[c.code] ?? 0) >= c.maxUses) return 'Cupom esgotado';
   if (c.modes && !c.modes.includes(ctx.mode)) return `Válido apenas ${c.modes.map((m) => MODE_LABEL[m]).join(' ou ')}`;
   if (c.payment && ctx.payment !== c.payment) return `Pague com ${PAY_LABEL[c.payment]} para usar`;
   if (ctx.subtotal < c.minSubtotal) return `Faltam ${formatPrice(c.minSubtotal - ctx.subtotal)} para usar`;
