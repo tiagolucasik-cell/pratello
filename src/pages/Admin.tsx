@@ -1,5 +1,5 @@
-import { BarChart3, ClipboardList, LayoutDashboard, LogOut, Receipt, RotateCcw, Settings, Store, Ticket, UserRound, Users, UtensilsCrossed, type LucideIcon } from 'lucide-react';
-import { NavLink, Outlet } from 'react-router-dom';
+import { BarChart3, Bike, ClipboardList, LayoutDashboard, LogOut, Receipt, RotateCcw, Settings, ShieldCheck, Store, Ticket, Tv, UserRound, Users, UtensilsCrossed, type LucideIcon } from 'lucide-react';
+import { Link, NavLink, Outlet } from 'react-router-dom';
 import Logo from '../components/Logo';
 import ThemeToggle from '../components/ThemeToggle';
 import { useApp } from '../context/AppContext';
@@ -27,6 +27,8 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
       { to: '/admin/pedidos', label: 'Pedidos', icon: Receipt, badge: 'ativos' },
       { to: '/admin/clientes', label: 'Clientes', icon: UserRound },
       { to: '/pedidos', label: 'Painel da cozinha', icon: ClipboardList },
+      { to: '/entregas', label: 'Entregas', icon: Bike },
+      { to: '/painel', label: 'TV de senhas', icon: Tv },
     ],
   },
   {
@@ -106,6 +108,9 @@ export default function Admin() {
             <p className="text-xs text-zinc-400">Administrador</p>
           </div>
           <ThemeToggle light label />
+          <Link to="/privacidade?aba=seguranca" className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-zinc-400 hover:bg-zinc-700/60 hover:text-white">
+            <ShieldCheck size={16} /> Segurança e privacidade
+          </Link>
           <button onClick={reset} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-sm text-zinc-400 hover:bg-zinc-700/60 hover:text-white">
             <RotateCcw size={16} /> Restaurar dados demo
           </button>

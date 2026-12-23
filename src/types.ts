@@ -63,6 +63,7 @@ export interface StaffUser {
   name: string;
   role: Role;
   login: string;
+  /** Hash da senha (`h1$sal$hash`); nunca a senha em texto. */
   password: string;
 }
 
@@ -73,8 +74,11 @@ export interface Customer {
   name: string;
   /** Só os dígitos do telefone. */
   phone: string;
+  /** Hash da senha (`h1$sal$hash`); nunca a senha em texto. */
   password: string;
   createdAt: number;
+  /** Quando aceitou os Termos de Uso e a Política de Privacidade. */
+  termsAcceptedAt?: number;
   /** Endereços de entrega já usados, o mais recente primeiro. */
   addresses?: Address[];
 }
@@ -148,6 +152,11 @@ export interface Order {
   /** Desconto de cupom no valor dos produtos. */
   discount?: number;
   coupons?: string[];
+  /** Desconto do combo do dia. */
+  comboDiscount?: number;
+  comboName?: string;
+  /** Entrega agendada para este horário. */
+  scheduledFor?: number;
   channel?: OrderChannel;
   shipping?: ShippingId;
   total: number;

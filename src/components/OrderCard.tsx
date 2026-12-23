@@ -1,9 +1,10 @@
-import { Armchair, ArrowRight, Banknote, Bike, Check, ChefHat, Clock, CreditCard, KeyRound, Map, MessageCircle, MessageSquareText, Phone, Printer, QrCode, Star, Ticket, User, Zap } from 'lucide-react';
+import { Armchair, ArrowRight, Banknote, Bike, CalendarClock, Check, ChefHat, Clock, CreditCard, KeyRound, Map, MessageCircle, MessageSquareText, Phone, Printer, QrCode, Sparkles, Star, Ticket, User, Zap } from 'lucide-react';
 import { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import type { Order } from '../types';
 import { printOrder } from '../utils/print';
 import { NEXT_ACTION_LABEL, formatPayment, formatPrice, formatTime, minutesSince } from '../utils/format';
+import { formatSlot } from '../utils/schedule';
 import { DeliveryCodeModal } from './DeliveryCode';
 import DeliveryMapModal from './DeliveryMapModal';
 import { Button } from './ui';
@@ -38,7 +39,8 @@ export default function OrderCard({ order, onAdvance, onMarkPaid, onDeliver, isN
   // na entrega, "pronto" significa que o entregador saiu com o pedido
   const action = isDelivery && order.status === 'preparo' ? 'Saiu para entrega' : NEXT_ACTION_LABEL[order.status];
   const waiting = minutesSince(order.createdAt);
-  const late = order.status !== 'entregue' && waiting >= 20;
+  // agendado só atrasa depois do horário marcado
+  const late = order.status !== 'entregue' && (order.scheduledFor ? Date.now() > order.scheduledFor : waiting >= 20);
   const loc = order.location;
   const PayIcon = PAYMENT_ICON[order.payment.method];
   const paid = order.payment.status === 'pago';
@@ -70,9 +72,15 @@ export default function OrderCard({ order, onAdvance, onMarkPaid, onDeliver, isN
           title={`Pedido feito às ${formatTime(order.createdAt)}`}
         >
           <Clock size={12} /> {formatTime(order.createdAt)}
-          {order.status !== 'entregue' && <span>· {waiting} min</span>}
+          {order.status !== 'entregue' && !order.scheduledFor && <span>· {waiting} min</span>}
         </span>
       </header>
+
+      {order.scheduledFor && order.status !== 'entregue' && (
+        <p data-scheduled className="mt-3 flex items-center gap-1.5 rounded-lg bg-yellow-400 px-3 py-2 text-sm font-bold text-zinc-900">
+          <CalendarClock size={16} /> Para {formatSlot(order.scheduledFor)}
+        </p>
+      )}
 
       {/* Localização */}
       {loc.mode === 'mesa' ? (
@@ -185,6 +193,11 @@ export default function OrderCard({ order, onAdvance, onMarkPaid, onDeliver, isN
         <div className="leading-tight">
           <span className="text-sm font-bold text-zinc-900">{formatPrice(order.total)}</span>
           {order.deliveryFee > 0 && <p className="text-[11px] text-zinc-500">inclui entrega {formatPrice(order.deliveryFee)}</p>}
+          {!!order.comboDiscount && (
+            <p className="flex items-center gap-1 text-[11px] font-semibold text-green-700">
+              <Sparkles size={11} /> {order.comboName} · -{formatPrice(order.comboDiscount)}
+            </p>
+          )}
           {order.coupons && order.coupons.length > 0 && (
             <p className="flex items-center gap-1 text-[11px] font-semibold text-green-700" title={order.coupons.join(', ')}>
               <Ticket size={11} /> {order.coupons.join(' + ')}

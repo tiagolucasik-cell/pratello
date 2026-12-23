@@ -100,7 +100,7 @@ export default function Reports() {
           o.items.map((it) => `${it.quantity}x ${it.name}${itemDetail(it) ? ` (${itemDetail(it)})` : ''}`).join(' | '),
           o.subtotal,
           o.deliveryFee,
-          (o.discount ?? 0) + (o.pointsDiscount ?? 0),
+          (o.discount ?? 0) + (o.comboDiscount ?? 0) + (o.pointsDiscount ?? 0),
           o.total,
           PAYMENT_LABEL[o.payment.method],
           o.payment.status === 'pago' ? 'Sim' : 'Não',

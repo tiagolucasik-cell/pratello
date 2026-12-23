@@ -1,5 +1,6 @@
 import type { Order } from '../types';
 import { itemDetail } from './extras';
+import { formatSlot } from './schedule';
 import { formatLocationFull, formatPayment, formatPrice } from './format';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -16,6 +17,7 @@ export function ticketHtml(o: Order): string {
   const money = [
     ['Subtotal', formatPrice(o.subtotal)],
     ...(o.deliveryFee ? [['Entrega', formatPrice(o.deliveryFee)]] : []),
+    ...(o.comboDiscount ? [['Combo', `- ${formatPrice(o.comboDiscount)}`]] : []),
     ...(o.discount ? [['Desconto', `- ${formatPrice(o.discount)}`]] : []),
     ...(o.pointsDiscount ? [['Pontos', `- ${formatPrice(o.pointsDiscount)}`]] : []),
   ]
@@ -35,6 +37,7 @@ table { width: 100%; border-collapse: collapse; } td { vertical-align: top; padd
 </style></head><body>
 <h1>PRATELLO</h1><div class="c">Comanda da cozinha</div><hr>
 <div class="big">PEDIDO #${o.number}</div><div class="big">${where}</div>
+${o.scheduledFor ? `<div class="big">AGENDADO: ${formatSlot(o.scheduledFor)}</div>` : ''}
 <div class="c">${when} · ${esc(o.customerName)}${o.phone ? ` · ${esc(o.phone)}` : ''}</div>
 ${o.location.mode === 'delivery' ? `<hr><div>${esc(formatLocationFull(o.location))}</div>` : ''}
 <hr><table>${items}</table>

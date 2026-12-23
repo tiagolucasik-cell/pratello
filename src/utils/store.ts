@@ -96,6 +96,9 @@ function nextOpening(hours: DayHours[], now: Date): string | null {
   return null;
 }
 
+/** A loja estará aceitando pedidos neste horário? */
+export const isOpenAt = (cfg: StoreConfig, when: Date) => cfg.mode === 'aberta' || (cfg.mode === 'auto' && inHours(cfg.hours, when));
+
 export interface StoreStatus {
   open: boolean;
   /** Texto curto: "Aberto até 23:00", "Fechado · abre amanhã às 11:00". */

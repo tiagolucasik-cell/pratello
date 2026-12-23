@@ -19,7 +19,7 @@ export const tablesOf = (tables: TableSession[], clientId: string) => tables.fil
 
 /** Pedidos feitos na mesa desde que ela foi aberta. */
 export const tableOrders = (t: TableSession, orders: Order[]) =>
-  orders.filter((o) => o.location.mode === 'mesa' && o.location.table === t.table && o.createdAt >= t.openedAt);
+  orders.filter((o) => o.location.mode === 'mesa' && o.location.table === t.table && o.createdAt >= t.openedAt && !o.cancelledAt);
 
 /**
  * Tira o cliente das mesas em que ele está (exceto `keep`).

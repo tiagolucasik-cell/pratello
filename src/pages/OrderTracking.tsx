@@ -27,6 +27,7 @@ import { useApp } from '../context/AppContext';
 import { itemDetail } from '../utils/extras';
 import type { OrderStatus } from '../types';
 import { formatLocation, formatLocationFull, formatPayment, formatPrice, formatTime } from '../utils/format';
+import { formatSlot } from '../utils/schedule';
 import { courierStateFor, RIDE_MS, useDeliveryGeo } from '../utils/tracking';
 
 /** Tempos do modo apresentação até avançar cada etapa. */
@@ -157,6 +158,9 @@ export default function OrderTracking() {
     const left = Math.max(1, Math.ceil((geo.route.duration * (1 - courierFraction(courier, now))) / 60));
     etaLabel = 'Chega em';
     eta = `${left} min`;
+  } else if (order.scheduledFor && order.status !== 'pronto') {
+    etaLabel = 'Agendado para';
+    eta = formatSlot(order.scheduledFor);
   }
 
   const distanceKm = geo.route ? (geo.route.distance / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) : null;
@@ -421,6 +425,12 @@ export default function OrderTracking() {
                 <p className="mt-2 flex justify-between text-zinc-500">
                   <span>Frete</span>
                   <span>{formatPrice(order.deliveryFee)}</span>
+                </p>
+              )}
+              {!!order.comboDiscount && (
+                <p className="mt-1 flex justify-between text-green-700">
+                  <span>{order.comboName}</span>
+                  <span>- {formatPrice(order.comboDiscount)}</span>
                 </p>
               )}
               {!!order.pointsDiscount && (

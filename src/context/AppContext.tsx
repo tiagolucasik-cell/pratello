@@ -2,9 +2,13 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { DELIVERY_FEE, categories, createSeedOrders, seedCustomers, seedProducts, seedUsers, visualCategories } from '../data/mockData';
 import type { Address, CartItem, Extra, Category, Customer, Order, TableSession, OrderChannel, Payment, Product, ServiceLocation, Session, ShippingId, StaffUser, VisualCategory } from '../types';
 import { computeCheckout, couponStore, couponUses, type CheckoutSummary } from '../utils/checkout';
+import { callStore, clearTableCalls } from '../utils/calls';
+import { comboStatus, type ComboStatus } from '../utils/combos';
+import { canSchedule } from '../utils/schedule';
 import { getStore, storeStatus, useStoreConfig } from '../utils/store';
 import { cartKey, extrasFor } from '../utils/extras';
 import { pointsFor, type PointsInfo } from '../utils/loyalty';
+import { clearAttempts, failMessage, hashPassword, isHashed, lockMessage, lockedFor, registerFailure, verifyPassword } from '../utils/security';
 import { joinTable, leaveTables, seedTablesFrom } from '../utils/tables';
 import { STATUS_FLOW, newDeliveryCode, sameAddress, uid } from '../utils/format';
 
@@ -126,6 +130,8 @@ export interface CheckoutDetails {
   tableCode?: string;
   /** Trocar Pratello Pontos por desconto. */
   usePoints?: boolean;
+  /** Entrega agendada (timestamp); sem valor = o quanto antes. */
+  scheduledFor?: number;
 }
 
 interface AppContextValue {
@@ -153,12 +159,17 @@ interface AppContextValue {
   tables: TableSession[];
   /** Cozinha: libera a mesa quando o grupo vai embora. */
   closeTable: (table: string) => void;
-  loginStaff: (login: string, password: string) => StaffUser | null;
+  /** Devolve o usuário ou a mensagem de erro. */
+  loginStaff: (login: string, password: string) => StaffUser | string;
+  /** LGPD: o cliente apaga a própria conta (os pedidos ficam anônimos). */
+  deleteMyAccount: (password: string) => string | null;
   logout: () => void;
 
   cartLines: CartLine[];
   cartCount: number;
   subtotal: number;
+  /** Combo do dia no carrinho. */
+  combo: ComboStatus | null;
   deliveryFee: number;
   cartTotal: number;
   addToCart: (productId: string, quantity?: number, options?: ItemOptions) => void;
@@ -213,6 +224,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [session, users],
   );
 
+  // Senhas antigas em texto puro (dados salvos antes) viram hash no primeiro carregamento.
+  useEffect(() => {
+    if (users.some((u) => !isHashed(u.password))) setUsers((prev) => prev.map((u) => (isHashed(u.password) ? u : { ...u, password: hashPassword(u.password) })));
+    if (customers.some((c) => !isHashed(c.password)))
+      setCustomers((prev) => prev.map((c) => (isHashed(c.password) ? c : { ...c, password: hashPassword(c.password) })));
+  }, [users, customers, setUsers, setCustomers]);
+
   // Se o funcionário logado for excluído por um admin, encerra a sessão.
   useEffect(() => {
     if (session?.type === 'staff' && !currentUser) setSession(null);
@@ -235,7 +253,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [tables, orders, setTables],
   );
 
-  const closeTable = useCallback((table: string) => setTables((prev) => prev.filter((t) => t.table !== table)), [setTables]);
+  const closeTable = useCallback(
+    (table: string) => {
+      clearTableCalls(table);
+      setTables((prev) => prev.filter((t) => t.table !== table));
+    },
+    [setTables],
+  );
 
   /* Endereços salvos (só para quem tem conta) */
   const rememberAddress = useCallback(
@@ -286,8 +310,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         id: `c-tel-${digits}`,
         name: name.trim(),
         phone: digits,
-        password,
+        password: hashPassword(password),
         createdAt: Date.now(),
+        termsAcceptedAt: Date.now(),
         addresses: location.mode === 'delivery' ? [location.address] : [],
       };
       const err = claimLocation(location, { clientId: customer.id, name: customer.name }, tableCode);
@@ -305,7 +330,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const digits = phone.replace(/\D/g, '');
       const customer = customers.find((c) => c.phone === digits);
       if (!customer) return 'Não encontramos conta com esse telefone. Crie uma conta.';
-      if (customer.password !== password) return 'Senha incorreta.';
+      const key = `cli:${digits}`;
+      const locked = lockedFor(key);
+      if (locked) return lockMessage(locked);
+      if (!verifyPassword(password, customer.password)) return failMessage('Senha incorreta.', registerFailure(key));
+      clearAttempts(key);
       const saved = customer.addresses?.[0];
       if (chosen === 'salvo' && !saved) return 'Sua conta ainda não tem endereço salvo. Preencha o endereço de entrega.';
       const location: ServiceLocation = chosen === 'salvo' ? { mode: 'delivery', address: saved! } : chosen;
@@ -333,9 +362,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const loginStaff = useCallback(
     (login: string, password: string) => {
-      const user = users.find((u) => u.login.toLowerCase() === login.trim().toLowerCase() && u.password === password);
-      if (user) setSession({ type: 'staff', userId: user.id, name: user.name, role: user.role });
-      return user ?? null;
+      const key = `staff:${login.trim().toLowerCase()}`;
+      const locked = lockedFor(key);
+      if (locked) return lockMessage(locked);
+      const user = users.find((u) => u.login.toLowerCase() === login.trim().toLowerCase());
+      if (!user || !verifyPassword(password, user.password)) return failMessage('Usuário ou senha inválidos.', registerFailure(key));
+      clearAttempts(key);
+      setSession({ type: 'staff', userId: user.id, name: user.name, role: user.role });
+      return user;
     },
     [users, setSession],
   );
@@ -362,6 +396,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
   const cartCount = cartLines.reduce((s, l) => s + l.quantity, 0);
   const subtotal = Math.round(cartLines.reduce((s, l) => s + l.quantity * l.unitPrice, 0) * 100) / 100;
+  const combo = comboStatus(cartLines, products);
   const isDelivery = session?.type === 'cliente' && session.location.mode === 'delivery';
   const store = useStoreConfig();
   const deliveryFee = isDelivery && subtotal > 0 && !(store.freeFrom > 0 && subtotal >= store.freeFrom) ? DELIVERY_FEE : 0;
@@ -413,15 +448,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const points = useMemo(() => (hasAccount ? pointsFor(orders, clientId) : null), [hasAccount, orders, clientId]);
 
   const placeOrder = useCallback(
-    ({ location, channel, phone, notes, payment: { pixPaid, ...payment }, shipping, couponCodes, tableCode, usePoints }: CheckoutDetails) => {
+    ({ location, channel, phone, notes, payment: { pixPaid, ...payment }, shipping, couponCodes, tableCode, usePoints, scheduledFor }: CheckoutDetails) => {
       if (session?.type !== 'cliente' || cartLines.length === 0) return 'Seu carrinho está vazio.';
       const st = getStore();
       const shipped = channel === 'whatsapp' || location.mode === 'delivery';
       if (!storeStatus(st).open) return st.closedMessage || 'O restaurante está fechado agora.';
       if (shipped && !st.deliveryEnabled) return 'A entrega está pausada no momento.';
       if (shipped && st.minOrder > 0 && subtotal < st.minOrder) return 'Pedido abaixo do mínimo para entrega.';
+      if (shipped && scheduledFor && !canSchedule(st, scheduledFor)) return 'Esse horário não está mais disponível. Escolha outro.';
       const tableErr = claimLocation(location, { clientId: session.clientId, name: session.name }, tableCode);
       if (tableErr) return tableErr;
+      const comboNow = comboStatus(cartLines, products);
       const summary: CheckoutSummary = computeCheckout({
         subtotal,
         mode: channel === 'whatsapp' ? 'whatsapp' : location.mode,
@@ -430,6 +467,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         shipping,
         couponCodes,
         uses: couponUses(orders),
+        comboDiscount: comboNow?.discount,
         pointsBalance: usePoints && !session.guest ? pointsFor(orders, session.clientId).balance : 0,
       });
       const now = Date.now();
@@ -453,6 +491,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         deliveryFee: Math.round((summary.shippingFee - summary.shippingDiscount) * 100) / 100,
         discount: summary.discount,
         coupons: summary.applied.map((c) => c.code),
+        ...(summary.comboDiscount ? { comboDiscount: summary.comboDiscount, comboName: comboNow!.name } : {}),
+        ...(shipped && scheduledFor ? { scheduledFor } : {}),
         ...(summary.pointsUsed ? { pointsUsed: summary.pointsUsed, pointsDiscount: summary.pointsDiscount } : {}),
         channel,
         shipping: location.mode === 'delivery' ? shipping : undefined,
@@ -469,7 +509,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setCart([]);
       return order;
     },
-    [session, cartLines, subtotal, orders, setOrders, setCart, setSession, claimLocation, rememberAddress],
+    [session, cartLines, products, subtotal, orders, setOrders, setCart, setSession, claimLocation, rememberAddress],
   );
 
   /* Pedidos */
@@ -519,6 +559,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const deleteCustomer = useCallback((id: string) => setCustomers((prev) => prev.filter((c) => c.id !== id)), [setCustomers]);
 
+  const deleteMyAccount = useCallback(
+    (password: string) => {
+      if (session?.type !== 'cliente' || session.guest) return 'Só quem tem conta pode excluí-la.';
+      const me = customers.find((c) => c.id === session.clientId);
+      if (!me) return 'Conta não encontrada.';
+      if (!verifyPassword(password, me.password)) return 'Senha incorreta.';
+      const id = me.id;
+      if (orders.some((o) => o.clientId === id && !o.cancelledAt && o.status !== 'entregue'))
+        return 'Você tem um pedido em andamento. Aguarde a entrega para excluir a conta.';
+      // Os pedidos ficam no caixa do restaurante (obrigação fiscal), mas sem dados pessoais.
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.clientId === id
+            ? {
+                ...o,
+                customerName: 'Cliente removido',
+                phone: '',
+                notes: '',
+                location: o.location.mode === 'delivery' ? { ...o.location, address: { ...o.location.address, street: 'Endereço removido', number: '', complement: '', cep: '' } } : o.location,
+              }
+            : o,
+        ),
+      );
+      setFavoritesByClient((prev) => {
+        const { [id]: _removed, ...rest } = prev;
+        return rest;
+      });
+      setTables((prev) => leaveTables(prev, id, orders));
+      setCustomers((prev) => prev.filter((c) => c.id !== id));
+      setSession(null);
+      setCart([]);
+      return null;
+    },
+    [session, customers, orders, setOrders, setFavoritesByClient, setTables, setCustomers, setSession, setCart],
+  );
+
   /* Cardápio */
   const saveProduct = useCallback(
     (input: ProductInput) =>
@@ -558,12 +634,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (target?.role === 'admin' && input.role !== 'admin' && admins.length === 1) {
           return 'É necessário manter pelo menos um administrador.';
         }
-        setUsers((prev) => prev.map((u) => (u.id === input.id ? ({ ...input, login, id: u.id } as StaffUser) : u)));
+        // senha em branco na edição = manter a atual
+        setUsers((prev) =>
+          prev.map((u) => (u.id === input.id ? ({ ...input, login, id: u.id, password: input.password ? hashPassword(input.password) : u.password } as StaffUser) : u)),
+        );
         if (session?.type === 'staff' && session.userId === input.id) {
           setSession({ ...session, name: input.name, role: input.role });
         }
       } else {
-        setUsers((prev) => [...prev, { ...input, login, id: uid('u') }]);
+        setUsers((prev) => [...prev, { ...input, login, password: hashPassword(input.password), id: uid('u') }]);
       }
       return null;
     },
@@ -586,6 +665,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const resetDemoData = useCallback(() => {
     setProducts(seedProducts);
     couponStore.reset();
+    callStore.reset();
     const seedOrders = createSeedOrders();
     setOrders(seedOrders);
     setTables(seedTablesFrom(seedOrders));
@@ -619,6 +699,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     cartLines,
     cartCount,
     subtotal,
+    combo,
     deliveryFee,
     cartTotal,
     addToCart,
@@ -638,6 +719,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     toggleProductAvailability,
     setProductsAvailability,
     deleteCustomer,
+    deleteMyAccount,
     saveUser,
     deleteUser,
     resetDemoData,

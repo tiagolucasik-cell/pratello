@@ -1,4 +1,4 @@
-import { AlertCircle, Armchair, ArrowLeft, Bike, Check, ChevronRight, Coins, MapPin, MessageCircle, PiggyBank, ShoppingBag, Ticket, Truck, X, Zap } from 'lucide-react';
+import { AlertCircle, Armchair, ArrowLeft, Bike, CalendarClock, Check, ChevronRight, Coins, MapPin, MessageCircle, PiggyBank, ShoppingBag, Ticket, Truck, X, Zap } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { draftToLocation, toDraft, AddressFields, TableSelect } from '../components/LocationForm';
@@ -13,6 +13,7 @@ import { computeCheckout, couponProblem, couponUses, findCoupon, isCouponActive,
 import { useStoreStatus } from '../utils/store';
 import { itemDetail } from '../utils/extras';
 import { formatPrice } from '../utils/format';
+import { formatSlot, scheduleSlots } from '../utils/schedule';
 import { REDEEM_STEP, REDEEM_VALUE } from '../utils/loyalty';
 
 const MODES: { id: CheckoutMode; label: string; sub: string; icon: typeof Bike }[] = [
@@ -50,7 +51,7 @@ function Section({ title, icon, action, children }: { title: string; icon: React
 }
 
 export default function Checkout() {
-  const { session, cartLines, subtotal, placeOrder, savedAddresses, forgetAddress, points, orders } = useApp();
+  const { session, cartLines, subtotal, placeOrder, savedAddresses, forgetAddress, points, orders, combo } = useApp();
   const allCoupons = useCoupons();
   const store = useStoreStatus();
   const uses = useMemo(() => couponUses(orders), [orders]);
@@ -70,14 +71,17 @@ export default function Checkout() {
   const [notes, setNotes] = useState('');
   const [couponsOpen, setCouponsOpen] = useState(false);
   const [usePoints, setUsePoints] = useState(false);
+  const [scheduledFor, setScheduledFor] = useState<number | null>(null);
+  const slots = useMemo(() => scheduleSlots(store.config), [store.config.mode, store.config.hours]); // eslint-disable-line react-hooks/exhaustive-deps
   const [error, setError] = useState('');
+  const comboDiscount = combo?.discount ?? 0;
 
   const summary = useMemo(
     () =>
-      computeCheckout({ subtotal, mode, payment: payment.method, uses, cep: address.cep, shipping, couponCodes, pointsBalance: usePoints ? points?.balance ?? 0 : 0 }),
+      computeCheckout({ subtotal, mode, payment: payment.method, uses, cep: address.cep, shipping, couponCodes, comboDiscount, pointsBalance: usePoints ? points?.balance ?? 0 : 0 }),
     // allCoupons/store.config: recalcula quando o admin muda cupons ou taxas
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [subtotal, mode, payment.method, address.cep, shipping, couponCodes, usePoints, points, uses, allCoupons, store.config],
+    [subtotal, mode, payment.method, address.cep, shipping, couponCodes, usePoints, points, uses, comboDiscount, allCoupons, store.config],
   );
 
   const ctx = { subtotal, mode, payment: payment.method, uses };
@@ -118,6 +122,7 @@ export default function Checkout() {
       couponCodes,
       tableCode: mode === 'mesa' ? tableCode : undefined,
       usePoints,
+      scheduledFor: isShipped && scheduledFor ? scheduledFor : undefined,
     });
     if (typeof order === 'string') return setError(order);
     if (mode === 'whatsapp') navigate(`/pedido-whatsapp/${order.id}`);
@@ -153,6 +158,7 @@ export default function Checkout() {
           value={summary.km === 0 ? <span className="text-zinc-400">informe o CEP</span> : summary.shippingFee === 0 ? <b className="text-green-600">Grátis</b> : formatPrice(summary.shippingFee)}
         />
       )}
+      {summary.comboDiscount > 0 && <Row label={`Combo · ${combo?.name}`} value={`- ${formatPrice(summary.comboDiscount)}`} accent />}
       {summary.shippingDiscount > 0 && <Row label={`Cupom de frete (${appliedShipping?.code})`} value={`- ${formatPrice(summary.shippingDiscount)}`} accent />}
       {summary.discount > 0 && <Row label={`Cupom de desconto (${appliedProduct?.code})`} value={`- ${formatPrice(summary.discount)}`} accent />}
       {summary.pointsDiscount > 0 && <Row label={`Pratello Pontos (${summary.pointsUsed} pts)`} value={`- ${formatPrice(summary.pointsDiscount)}`} accent />}
@@ -359,6 +365,31 @@ export default function Checkout() {
                   )}
                 </>
               )}
+            </Section>
+          )}
+
+          {/* Agendamento */}
+          {isShipped && slots.length > 0 && (
+            <Section title="Quando você quer receber?" icon={<CalendarClock size={18} />}>
+              <div className="scrollbar-none -mx-1 flex gap-2 overflow-x-auto px-1 py-1" role="radiogroup" aria-label="Horário da entrega">
+                {[null, ...slots].map((t) => (
+                  <button
+                    key={t ?? 'agora'}
+                    type="button"
+                    role="radio"
+                    aria-checked={scheduledFor === t}
+                    data-slot={t ?? 'agora'}
+                    onClick={() => {
+                      setScheduledFor(t);
+                      clearError();
+                    }}
+                    className={`shrink-0 rounded-xl border-2 px-4 py-2.5 text-sm font-bold text-zinc-900 transition-colors ${scheduledFor === t ? 'border-yellow-400 bg-yellow-50' : 'border-zinc-200 hover:border-zinc-300'}`}
+                  >
+                    {t ? formatSlot(t).replace(' às', ',') : 'O quanto antes'}
+                  </button>
+                ))}
+              </div>
+              {scheduledFor && <p className="mt-2 text-xs text-zinc-500">A cozinha prepara para chegar {formatSlot(scheduledFor)}.</p>}
             </Section>
           )}
 

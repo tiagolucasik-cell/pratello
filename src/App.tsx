@@ -14,6 +14,9 @@ import OrdersAdmin from './pages/admin/OrdersAdmin';
 import StoreSettings from './pages/admin/StoreSettings';
 import StaffManager from './pages/admin/StaffManager';
 import Checkout from './pages/Checkout';
+import Deliveries from './pages/Deliveries';
+import ReadyBoard from './pages/ReadyBoard';
+import Legal from './pages/Legal';
 import Login from './pages/Login';
 import Menu from './pages/Menu';
 import Orders from './pages/Orders';
@@ -80,6 +83,22 @@ export default function App() {
           }
         />
         <Route
+          path="/painel"
+          element={
+            <ProtectedRoute allow={['funcionario', 'admin']}>
+              <ReadyBoard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/entregas"
+          element={
+            <ProtectedRoute allow={['funcionario', 'admin']}>
+              <Deliveries />
+            </ProtectedRoute>
+          }
+        />
+        <Route
           path="/admin"
           element={
             <ProtectedRoute allow={['admin']}>
@@ -97,6 +116,7 @@ export default function App() {
           <Route path="funcionarios" element={<StaffManager />} />
           <Route path="configuracoes" element={<Settings />} />
         </Route>
+        <Route path="/privacidade" element={<Legal />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </>

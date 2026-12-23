@@ -534,3 +534,25 @@ body {
     box-shadow: 0 0 0 14px transparent;
   }
 }
+
+/* ---------- Cardápio: entrada, carrinho e janelas ----------
+ * "backwards": ao terminar, a animação solta o elemento e o hover volta a valer. */
+.card-in { animation: rise-in 420ms cubic-bezier(0.2, 0.8, 0.3, 1) backwards; }
+.hero-in { animation: hero-in 480ms cubic-bezier(0.2, 0.8, 0.3, 1) backwards; }
+.fade-in { animation: fade-in 180ms ease-out backwards; }
+.sheet-in { animation: rise-in 280ms cubic-bezier(0.2, 0.9, 0.3, 1) backwards; }
+.drawer-in { animation: drawer-in 280ms cubic-bezier(0.2, 0.9, 0.3, 1) backwards; }
+.cart-bump { animation: cart-bump 320ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+.img-loading {
+  background: linear-gradient(100deg, var(--color-zinc-200) 30%, var(--color-zinc-100) 50%, var(--color-zinc-200) 70%) 0 0 / 200% 100%;
+  animation: img-loading 1.2s linear infinite;
+}
+@keyframes rise-in { from { opacity: 0; translate: 0 24px; } }
+@keyframes hero-in { from { opacity: 0; translate: 28px 0; } }
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes drawer-in { from { translate: 100% 0; } }
+@keyframes cart-bump { 50% { scale: 1.35; } }
+@keyframes img-loading { from { background-position: 200% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .card-in, .hero-in, .fade-in, .sheet-in, .drawer-in, .cart-bump, .img-loading { animation: none; }
+}

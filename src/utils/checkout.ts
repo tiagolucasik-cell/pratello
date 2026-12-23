@@ -123,6 +123,8 @@ export interface CheckoutInput extends CouponContext {
   couponCodes: string[];
   /** Saldo de Pratello Pontos a usar (0 = não usar). */
   pointsBalance?: number;
+  /** Desconto do combo do dia, abatido antes dos cupons. */
+  comboDiscount?: number;
 }
 
 export interface CheckoutSummary {
@@ -132,6 +134,7 @@ export interface CheckoutSummary {
   shippingFee: number;
   shippingDiscount: number;
   discount: number;
+  comboDiscount: number;
   pointsUsed: number;
   pointsDiscount: number;
   total: number;
@@ -161,10 +164,12 @@ export function computeCheckout(i: CheckoutInput): CheckoutSummary {
 
   const productCoupon = applied.find((c) => c.kind === 'desconto');
   const shippingCoupon = applied.find((c) => c.kind === 'frete');
-  const discount = productCoupon ? couponValue(productCoupon, i.subtotal) : 0;
+  const comboDiscount = Math.min(i.comboDiscount ?? 0, i.subtotal);
+  const afterCombo = Math.round((i.subtotal - comboDiscount) * 100) / 100;
+  const discount = productCoupon ? couponValue(productCoupon, afterCombo) : 0;
   const shippingDiscount = shippingCoupon ? couponValue(shippingCoupon, shippingFee) : 0;
-  const points = pointsRedemption(i.pointsBalance ?? 0, i.subtotal - discount);
-  const total = Math.max(0, Math.round((i.subtotal - discount - points.discount + shippingFee - shippingDiscount) * 100) / 100);
+  const points = pointsRedemption(i.pointsBalance ?? 0, afterCombo - discount);
+  const total = Math.max(0, Math.round((afterCombo - discount - points.discount + shippingFee - shippingDiscount) * 100) / 100);
   const freeByMin = option?.freeByMinimum ? shippingOptions(km, 0)[0].fee : 0;
 
   return {
@@ -174,10 +179,11 @@ export function computeCheckout(i: CheckoutInput): CheckoutSummary {
     shippingFee,
     shippingDiscount,
     discount,
+    comboDiscount,
     pointsUsed: points.points,
     pointsDiscount: points.discount,
     total,
-    savings: discount + points.discount + shippingDiscount + freeByMin,
+    savings: comboDiscount + discount + points.discount + shippingDiscount + freeByMin,
     applied,
     invalid,
   };

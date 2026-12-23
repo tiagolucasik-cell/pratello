@@ -1,9 +1,11 @@
-import { Armchair, Bike, CheckCircle2, ChevronDown, ChevronRight, Heart, Lock, LogOut, Receipt, Search, ShoppingBag, Sparkles, User, X } from 'lucide-react';
+import { Armchair, BellRing, Bike, CheckCircle2, ChevronDown, ChevronRight, Heart, Lock, LogOut, Receipt, Search, ShoppingBag, User, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Cart from '../components/Cart';
 import CategoryCarousel from '../components/CategoryCarousel';
 import FeaturedSection from '../components/FeaturedSection';
+import HeroCarousel from '../components/HeroCarousel';
+import MyTableModal from '../components/MyTableModal';
 import LocationForm, { draftToLocation, toDraft, type LocationDraft } from '../components/LocationForm';
 import Logo from '../components/Logo';
 import Modal from '../components/Modal';
@@ -14,6 +16,7 @@ import { Button } from '../components/ui';
 import { useApp } from '../context/AppContext';
 import { useStoreStatus } from '../utils/store';
 import type { CategoryId, Order, Product, TagId } from '../types';
+import { comboOfDay } from '../utils/combos';
 import { discountPercent, formatLocation, formatPrice, STATUS_STEP, trackingLabel } from '../utils/format';
 
 type Chip = 'todos' | 'populares' | 'favoritos' | CategoryId;
@@ -30,6 +33,7 @@ export default function Menu() {
   const [detail, setDetail] = useState<Product | null>(null);
   const [locationDraft, setLocationDraft] = useState<LocationDraft | null>(null);
   const [locationError, setLocationError] = useState('');
+  const [tableOpen, setTableOpen] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -72,8 +76,24 @@ export default function Menu() {
     [available],
   );
 
+  const offer = comboOfDay(products);
+  const promo = useMemo(
+    () => available.filter((p) => discountPercent(p.price, p.originalPrice) > 0).sort((a, b) => discountPercent(b.price, b.originalPrice) - discountPercent(a.price, a.originalPrice))[0],
+    [available],
+  );
+  // "Peça junto": bebida e sobremesa (ou porção) que ainda não estão no carrinho
+  const suggestions = useMemo(() => {
+    if (!detail) return [];
+    const free = available.filter((p) => p.id !== detail.id && p.category !== detail.category && !cartLines.some((l) => l.product.id === p.id));
+    return (['bebidas', 'sobremesas', 'lanches'] as CategoryId[])
+      .flatMap((c) => free.filter((p) => p.category === c).sort((a, b) => Number(b.popular) - Number(a.popular)).slice(0, 1))
+      .slice(0, 2);
+    // a lista não muda enquanto o prato está aberto
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail]);
+
   const myOrders = useMemo(() => (client ? orders.filter((o) => o.clientId === client.clientId) : []), [orders, client]);
-  const activeOrders = useMemo(() => myOrders.filter((o) => o.status !== 'entregue').sort((a, b) => b.createdAt - a.createdAt), [myOrders]);
+  const activeOrders = useMemo(() => myOrders.filter((o) => o.status !== 'entregue' && !o.cancelledAt).sort((a, b) => b.createdAt - a.createdAt), [myOrders]);
   const liveOrder = activeOrders[0];
 
   const qtyInCart = (id: string) => cartLines.filter((l) => l.product.id === id).reduce((s, l) => s + l.quantity, 0);
@@ -203,30 +223,27 @@ export default function Menu() {
               </div>
             </div>
           )}
-          {/* Banner */}
-          <section className="relative overflow-hidden rounded-2xl bg-zinc-900 p-6 sm:p-8">
-            <div className="absolute -right-10 -top-10 h-48 w-48 rounded-full bg-yellow-400/20" />
-            <div className="absolute -bottom-16 right-24 h-40 w-40 rounded-full bg-yellow-400/10" />
-            <div className="relative max-w-lg">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-yellow-400 px-3 py-1 text-xs font-bold text-zinc-900">
-                <Sparkles size={14} /> Promoção do dia
-              </span>
-              <h2 className="mt-3 text-2xl font-extrabold text-white sm:text-3xl">
-                Combo Pratello Burger + Batata <span className="text-yellow-400">com 15% off</span>
-              </h2>
-              <p className="mt-2 text-sm text-zinc-300">
-                Olá, {client?.name.split(' ')[0]}! {isDelivery ? `Entregamos na sua casa${store.config.freeFrom > 0 ? ` — frete grátis acima de ${formatPrice(store.config.freeFrom)}` : ''}.` : 'Peça direto da mesa e acompanhe o preparo em tempo real.'}
-              </p>
-              {myTable && (
-                <p className="mt-4 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl bg-white/10 px-3 py-2 text-sm text-white ring-1 ring-white/15">
-                  <Lock size={15} className="text-yellow-400" />
-                  Mesa {myTable.table} · código da mesa
+          <HeroCarousel
+            greeting={`Olá, ${client?.name.split(' ')[0]}! ${isDelivery ? 'O que vamos levar até você hoje?' : 'Peça direto da mesa.'}`}
+            offer={offer}
+            promo={promo}
+            freeFrom={store.config.freeFrom}
+            isDelivery={isDelivery}
+            onAddCombo={(o) => o.products.forEach((p) => addToCart(p.id))}
+            onOpen={setDetail}
+            footer={
+              myTable && (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm">
+                  <Lock size={15} className="text-yellow-400" /> Mesa {myTable.table} · código
                   <b className="rounded-md bg-yellow-400 px-1.5 font-mono tracking-[0.2em] text-zinc-900">{myTable.code}</b>
-                  <span className="text-xs text-zinc-300">Passe para quem está com você pedir na mesma mesa.</span>
-                </p>
-              )}
-            </div>
-          </section>
+                  <span className="text-xs text-zinc-300">Passe para quem está com você.</span>
+                  <button data-my-table onClick={() => setTableOpen(true)} className="ml-auto flex items-center gap-1.5 rounded-xl bg-white/10 px-3 py-2 font-bold hover:bg-white/20">
+                    <BellRing size={15} className="text-yellow-400" /> Conta e garçom
+                  </button>
+                </div>
+              )
+            }
+          />
 
           {/* Categorias visuais */}
           <div className="mt-5">
@@ -248,7 +265,7 @@ export default function Menu() {
           {/* Filtro por seção do cardápio */}
           <div ref={gridRef} className="scroll-mt-36 md:scroll-mt-24">
             <h2 className="mt-8 text-xl font-extrabold text-zinc-900">Cardápio</h2>
-            <nav className="scrollbar-none -mx-4 mt-3 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0" aria-label="Seções do cardápio">
+            <nav className="scrollbar-none -mx-4 mt-3 flex gap-2 overflow-x-auto px-4 py-2 sm:mx-0 sm:px-0 md:sticky md:top-[64px] md:z-20 md:bg-zinc-100/95 md:backdrop-blur" aria-label="Seções do cardápio">
               {chips.map((f) => (
                 <button
                   key={f.id}
@@ -288,11 +305,12 @@ export default function Menu() {
                 )}
               </div>
             ) : (
-              <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-3">
-                {visible.map((p) => (
+              <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-5 xl:grid-cols-3">
+                {visible.map((p, i) => (
                   <ProductCard
                     key={p.id}
                     product={p}
+                    index={i}
                     inCart={qtyInCart(p.id)}
                     onAdd={() => addToCart(p.id)}
                     onOpen={() => setDetail(p)}
@@ -303,11 +321,16 @@ export default function Menu() {
               </div>
             )}
           </div>
+          <footer className="mt-10 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 border-t border-zinc-200 pt-5 text-xs text-zinc-500">
+            <Link to="/privacidade?aba=termos" className="hover:text-zinc-900 hover:underline">Termos de Uso</Link>
+            <Link to="/privacidade?aba=privacidade" className="hover:text-zinc-900 hover:underline">Privacidade e seus dados</Link>
+            <Link to="/privacidade?aba=seguranca" className="hover:text-zinc-900 hover:underline">Segurança</Link>
+          </footer>
         </main>
 
         {/* Carrinho fixo (desktop) */}
         <aside className="hidden lg:block">
-          <div className="sticky top-24 h-[calc(100vh-7rem)] overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
+          <div className="sticky top-24 h-[calc(100vh-11.75rem)] overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm">
             <Cart onChangeLocation={openLocation} myOrders={myOrders} />
           </div>
         </aside>
@@ -320,8 +343,8 @@ export default function Menu() {
           className="flex w-full items-center justify-between rounded-xl bg-yellow-400 px-4 py-3 font-semibold text-zinc-900 hover:bg-yellow-500"
         >
           <span className="flex items-center gap-2">
-            <ShoppingBag size={18} /> Ver pedido
-            {cartCount > 0 && <span className="rounded-full bg-zinc-900 px-2 py-0.5 text-xs text-white">{cartCount}</span>}
+            <span data-cart-target><ShoppingBag size={18} /></span> Ver pedido
+            {cartCount > 0 && <span key={cartCount} className="cart-bump rounded-full bg-zinc-900 px-2 py-0.5 text-xs text-white">{cartCount}</span>}
           </span>
           <span>{formatPrice(subtotal)}</span>
         </button>
@@ -329,9 +352,9 @@ export default function Menu() {
 
       {/* Drawer (mobile) */}
       {cartOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden" onClick={() => setCartOpen(false)}>
+        <div className="fade-in fixed inset-0 z-40 lg:hidden" onClick={() => setCartOpen(false)}>
           <div className="absolute inset-0 bg-zinc-900/60" />
-          <div className="absolute inset-y-0 right-0 w-full max-w-md bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
+          <div className="drawer-in absolute inset-y-0 right-0 w-full max-w-md bg-white shadow-xl" onClick={(e) => e.stopPropagation()}>
             <Cart onClose={() => setCartOpen(false)} onChangeLocation={openLocation} myOrders={myOrders} />
           </div>
         </div>
@@ -346,7 +369,11 @@ export default function Menu() {
         }}
         favorite={!!detail && favorites.includes(detail.id)}
         onToggleFavorite={detail ? () => toggleFavorite(detail.id) : undefined}
+        suggestions={suggestions}
+        onAddSuggestion={(p) => addToCart(p.id)}
       />
+
+      {tableOpen && myTable && client && <MyTableModal table={myTable} name={client.name} onClose={() => setTableOpen(false)} />}
 
       <Modal open={!!locationDraft} title="Onde você está?" onClose={() => setLocationDraft(null)}>
         {locationDraft && (

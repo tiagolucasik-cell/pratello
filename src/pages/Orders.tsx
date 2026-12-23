@@ -1,11 +1,13 @@
-import { Armchair, BellRing, Ban, CheckCheck, ChefHat, Clock3, Inbox, LayoutDashboard, LogOut, PackageCheck, Volume2, VolumeX, X } from 'lucide-react';
+import { Armchair, BellRing, Bike, Ban, CheckCheck, ChefHat, Clock3, Inbox, LayoutDashboard, LogOut, PackageCheck, Tv, Volume2, VolumeX, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { DeliveryCodeModal } from '../components/DeliveryCode';
 import Logo from '../components/Logo';
 import OrderCard from '../components/OrderCard';
 import SoldOutModal from '../components/SoldOutModal';
 import TablesModal from '../components/TablesModal';
 import ThemeToggle from '../components/ThemeToggle';
+import WaiterCalls from '../components/WaiterCalls';
 import { useApp } from '../context/AppContext';
 import type { Order, OrderStatus } from '../types';
 import { formatLocation } from '../utils/format';
@@ -60,6 +62,23 @@ export default function Orders() {
     setSoundOn(!sound);
     setSound(!sound);
   };
+  const [drag, setDrag] = useState<Order | null>(null);
+  const [over, setOver] = useState<OrderStatus | null>(null);
+  const [codeFor, setCodeFor] = useState<Order | null>(null);
+  /** Arrastar só vale para a próxima etapa; a entrega com código continua pedindo o código. */
+  const nextOf = (o: Order | null) => (o ? STATUS_FLOW[STATUS_FLOW.indexOf(o.status) + 1] : undefined);
+  const endDrag = () => {
+    setDrag(null);
+    setOver(null);
+  };
+  const drop = (status: OrderStatus) => {
+    // o pedido pode ter mudado em outra aba durante o arraste
+    const o = orders.find((x) => x.id === drag?.id);
+    endDrag();
+    if (!o || o.cancelledAt || nextOf(o) !== status) return;
+    if (o.status === 'pronto' && o.deliveryCode) setCodeFor(o);
+    else advanceOrder(o.id);
+  };
   const [mobileTab, setMobileTab] = useState<OrderStatus>('pendente');
   const [, setTick] = useState(0);
 
@@ -72,7 +91,7 @@ export default function Orders() {
   const columns = useMemo(() => {
     const byStatus = Object.fromEntries(STATUS_FLOW.map((s) => [s, [] as typeof orders])) as Record<OrderStatus, typeof orders>;
     for (const o of orders) if (!o.cancelledAt) byStatus[o.status].push(o);
-    STATUS_FLOW.forEach((s) => byStatus[s].sort((a, b) => a.createdAt - b.createdAt));
+    STATUS_FLOW.forEach((s) => byStatus[s].sort((a, b) => (a.scheduledFor ?? a.createdAt) - (b.scheduledFor ?? b.createdAt)));
     // Entregues: apenas os de hoje, mais recentes primeiro
     byStatus.entregue = byStatus.entregue.filter((o) => isToday(o.updatedAt)).sort((a, b) => b.updatedAt - a.updatedAt);
     return byStatus;
@@ -114,6 +133,12 @@ export default function Orders() {
               <Armchair size={16} className="text-yellow-400" /> Mesas
               <span className="rounded-full bg-yellow-400 px-1.5 text-xs font-bold text-zinc-900">{tables.length}</span>
             </button>
+            <Link to="/entregas" title="Entregas" aria-label="Entregas" className="rounded-xl p-2 text-zinc-300 hover:bg-zinc-800">
+              <Bike size={18} />
+            </Link>
+            <Link to="/painel" title="Tela de senhas para a TV" aria-label="Tela de senhas para a TV" className="hidden rounded-xl p-2 text-zinc-300 hover:bg-zinc-800 sm:block">
+              <Tv size={18} />
+            </Link>
             {isAdmin && (
               <Link to="/admin" className="flex items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium text-zinc-200 hover:bg-zinc-800">
                 <LayoutDashboard size={16} /> <span className="hidden sm:inline">Admin</span>
@@ -143,6 +168,8 @@ export default function Orders() {
           </p>
         </div>
 
+        <WaiterCalls />
+
         {/* Abas no mobile */}
         <div className="scrollbar-none -mx-4 mb-4 flex gap-2 overflow-x-auto px-4 md:hidden">
           {STATUS_FLOW.map((s) => (
@@ -164,7 +191,18 @@ export default function Orders() {
             return (
               <section
                 key={status}
-                className={`flex flex-col rounded-2xl bg-zinc-200/60 p-3 ${mobileTab === status ? '' : 'hidden md:flex'}`}
+                data-column={status}
+                onDragOver={(e) => {
+                  if (nextOf(drag) !== status) return;
+                  e.preventDefault();
+                  setOver(status);
+                }}
+                onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setOver(null)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  drop(status);
+                }}
+                className={`flex flex-col rounded-2xl bg-zinc-200/60 p-3 ring-yellow-400 transition-shadow ${over === status ? 'ring-4' : nextOf(drag) === status ? 'ring-2' : ''} ${mobileTab === status ? '' : 'hidden md:flex'}`}
               >
                 <div className="mb-3 flex items-center justify-between px-1">
                   <h2 className="flex items-center gap-2 font-bold text-zinc-900">
@@ -178,14 +216,25 @@ export default function Orders() {
                     <p className="rounded-xl border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500">Nenhum pedido</p>
                   ) : (
                     columns[status].map((o) => (
-                      <OrderCard
+                      <div
                         key={o.id}
+                        draggable={status !== 'entregue'}
+                        onDragStart={(e) => {
+                          e.dataTransfer.effectAllowed = 'move';
+                          e.dataTransfer.setData('text/plain', String(o.number));
+                          setDrag(o);
+                        }}
+                        onDragEnd={endDrag}
+                        className={`${status !== 'entregue' ? 'md:cursor-grab' : ''} ${drag?.id === o.id ? 'opacity-40' : ''}`}
+                      >
+                      <OrderCard
                         order={o}
                         isNew={fresh.some((f) => f.id === o.id) && o.status === 'pendente'}
                         onAdvance={() => advanceOrder(o.id)}
                         onMarkPaid={() => markOrderPaid(o.id)}
                         onDeliver={(code) => deliverOrder(o.id, code)}
                       />
+                      </div>
                     ))
                   )}
                 </div>
@@ -194,6 +243,7 @@ export default function Orders() {
           })}
         </div>
       </main>
+      {codeFor && <DeliveryCodeModal orderNumber={codeFor.number} customerName={codeFor.customerName} onConfirm={(c) => deliverOrder(codeFor.id, c)} onClose={() => setCodeFor(null)} />}
       {showTables && <TablesModal onClose={() => setShowTables(false)} />}
       {showSoldOut && <SoldOutModal onClose={() => setShowSoldOut(false)} />}
 

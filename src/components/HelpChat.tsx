@@ -38,7 +38,7 @@ export default function HelpChat() {
 
   const client = session?.type === 'cliente' ? session : null;
   const myOrders = useMemo(() => (client ? orders.filter((o) => o.clientId === client.clientId) : []), [orders, client]);
-  const hasLiveOrder = myOrders.some((o) => o.status !== 'entregue');
+  const hasLiveOrder = myOrders.some((o) => o.status !== 'entregue' && !o.cancelledAt);
 
   useEffect(() => {
     try {
@@ -85,7 +85,7 @@ export default function HelpChat() {
         later(() => setTyping('agent'), 900);
         later(() => {
           setTyping(null);
-          const live = [...myOrders].sort((a, b) => b.createdAt - a.createdAt).find((o) => o.status !== 'entregue');
+          const live = [...myOrders].sort((a, b) => b.createdAt - a.createdAt).find((o) => o.status !== 'entregue' && !o.cancelledAt);
           push('agent', {
             text: `Oi, ${client.name.split(' ')[0]}! Aqui é a Ana, do atendimento do Pratello. ${
               live ? `Já estou com o seu pedido #${live.number} aberto aqui.` : ''

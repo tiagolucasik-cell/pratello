@@ -1,6 +1,6 @@
-import { Armchair, ChefHat, Eye, EyeOff, KeyRound, LogIn, Star, User, UserPlus, UtensilsCrossed } from 'lucide-react';
+import { Armchair, ChefHat, Eye, EyeOff, KeyRound, LogIn, ShieldCheck, Star, User, UserPlus, UtensilsCrossed } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import LocationForm, { TableSelect, draftToLocation, toDraft, type LocationDraft } from '../components/LocationForm';
 import Logo from '../components/Logo';
 import PhoneAccessButton, { InstallButton } from '../components/PhoneAccess';
@@ -8,6 +8,7 @@ import ThemeToggle from '../components/ThemeToggle';
 import { Button, Field, Input } from '../components/ui';
 import { useApp } from '../context/AppContext';
 import { LOGIN_HERO_IMAGE } from '../data/mockData';
+import { STRENGTH_LABEL, passwordStrength } from '../utils/security';
 
 type Tab = 'cliente' | 'equipe';
 type ClientMode = 'entrar' | 'criar' | 'convidado';
@@ -35,6 +36,7 @@ export default function Login() {
   const [clientPassword, setClientPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [showPass, setShowPass] = useState(false);
+  const [acceptTerms, setAcceptTerms] = useState(false);
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -71,6 +73,7 @@ export default function Login() {
         if (!name.trim()) return setError('Informe seu nome.');
         if (clientPassword.length < 4) return setError('A senha precisa ter pelo menos 4 caracteres.');
         if (clientPassword !== confirm) return setError('As senhas não conferem.');
+        if (!acceptTerms) return setError('Para criar a conta, aceite os Termos de Uso e a Política de Privacidade.');
       }
       // Entrar + delivery com o endereço em branco → usa o último endereço salvo da conta
       const useSaved = clientMode === 'entrar' && location.mode === 'delivery' && !location.address.cep.replace(/\D/g, '') && !location.address.street.trim();
@@ -89,7 +92,7 @@ export default function Login() {
   const submitStaff = (e: FormEvent) => {
     e.preventDefault();
     const user = loginStaff(login, password);
-    if (!user) return setError('Usuário ou senha inválidos.');
+    if (typeof user === 'string') return setError(user);
     navigate(user.role === 'admin' ? '/admin' : '/pedidos', { state: { welcome: true } });
   };
 
@@ -207,6 +210,26 @@ export default function Login() {
                         </button>
                       </div>
                     </Field>
+                    {clientMode === 'criar' && clientPassword && (
+                      <div aria-live="polite">
+                        <div className="flex gap-1" aria-hidden="true">
+                          {[1, 2, 3, 4].map((i) => (
+                            <span
+                              key={i}
+                              className={`h-1.5 flex-1 rounded-full ${
+                                i <= passwordStrength(clientPassword)
+                                  ? ['bg-red-500', 'bg-orange-400', 'bg-yellow-400', 'bg-green-500'][passwordStrength(clientPassword) - 1]
+                                  : 'bg-zinc-200'
+                              }`}
+                            />
+                          ))}
+                        </div>
+                        <p className="mt-1 text-xs text-zinc-500">
+                          Senha {STRENGTH_LABEL[passwordStrength(clientPassword)].toLowerCase()}
+                          {passwordStrength(clientPassword) < 3 && ' · use 6+ caracteres com letras e números'}
+                        </p>
+                      </div>
+                    )}
                     {clientMode === 'criar' && (
                       <Field label="Confirmar senha">
                         <Input type={showPass ? 'text' : 'password'} value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder="••••" autoComplete="new-password" />
@@ -244,6 +267,30 @@ export default function Login() {
                       }}
                     />
                   </div>
+                )}
+                {clientMode === 'criar' && (
+                  <label className="flex items-start gap-2.5 text-sm text-zinc-600">
+                    <input
+                      type="checkbox"
+                      checked={acceptTerms}
+                      onChange={(e) => {
+                        setAcceptTerms(e.target.checked);
+                        setError('');
+                      }}
+                      className="mt-0.5 h-4 w-4 shrink-0 accent-yellow-500"
+                    />
+                    <span>
+                      Li e aceito os{' '}
+                      <Link to="/privacidade?aba=termos" target="_blank" className="font-semibold text-zinc-900 underline">
+                        Termos de Uso
+                      </Link>{' '}
+                      e a{' '}
+                      <Link to="/privacidade?aba=privacidade" target="_blank" className="font-semibold text-zinc-900 underline">
+                        Política de Privacidade
+                      </Link>
+                      .
+                    </span>
+                  </label>
                 )}
                 {error && <p className="text-sm font-medium text-red-600">{error}</p>}
                 <Button type="submit" size="lg" className="w-full">
@@ -313,6 +360,17 @@ export default function Login() {
               </form>
             )}
           </div>
+          <p className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-zinc-500">
+            <Link to="/privacidade?aba=termos" className="hover:text-zinc-900 hover:underline">
+              Termos de Uso
+            </Link>
+            <Link to="/privacidade?aba=privacidade" className="hover:text-zinc-900 hover:underline">
+              Privacidade
+            </Link>
+            <Link to="/privacidade?aba=seguranca" className="flex items-center gap-1 hover:text-zinc-900 hover:underline">
+              <ShieldCheck size={13} /> Segurança
+            </Link>
+          </p>
         </div>
       </main>
     </div>

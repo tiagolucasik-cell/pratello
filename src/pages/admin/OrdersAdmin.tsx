@@ -83,7 +83,7 @@ export default function OrdersAdmin() {
         o.items.map((it) => `${it.quantity}x ${it.name}`).join(', '),
         o.subtotal,
         o.deliveryFee,
-        (o.discount ?? 0) + (o.pointsDiscount ?? 0),
+        (o.discount ?? 0) + (o.comboDiscount ?? 0) + (o.pointsDiscount ?? 0),
         o.total,
         formatPayment(o.payment),
         (o.coupons ?? []).join(' '),
@@ -237,6 +237,7 @@ export function OrderDetail({ order: o, onClose }: { order: Order | null; onClos
   const rows: [string, string][] = [
     ['Subtotal', formatPrice(o.subtotal)],
     ...(o.deliveryFee ? ([['Entrega', formatPrice(o.deliveryFee)]] as [string, string][]) : []),
+    ...(o.comboDiscount ? ([[`Combo · ${o.comboName}`, `- ${formatPrice(o.comboDiscount)}`]] as [string, string][]) : []),
     ...(o.discount ? ([[`Cupom ${(o.coupons ?? []).join(', ')}`, `- ${formatPrice(o.discount)}`]] as [string, string][]) : []),
     ...(o.pointsDiscount ? ([[`Pontos (${o.pointsUsed} pts)`, `- ${formatPrice(o.pointsDiscount)}`]] as [string, string][]) : []),
   ];

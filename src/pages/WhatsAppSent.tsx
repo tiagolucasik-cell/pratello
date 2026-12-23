@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import type { Order } from '../types';
+import { formatSlot } from '../utils/schedule';
 import { itemDetail } from '../utils/extras';
 import { formatLocationFull, formatPayment, formatPrice, formatTime } from '../utils/format';
 
@@ -16,10 +17,12 @@ function buildMessage(o: Order): string {
     `Subtotal: ${formatPrice(o.subtotal)}`,
     `Frete: ${o.deliveryFee > 0 ? formatPrice(o.deliveryFee) : 'Grátis'}`,
   ];
+  if (o.comboDiscount) lines.push(`Combo ${o.comboName}: -${formatPrice(o.comboDiscount)}`);
   if (o.discount) lines.push(`Desconto: -${formatPrice(o.discount)}`);
   if (o.coupons?.length) lines.push(`Cupons: ${o.coupons.join(', ')}`);
   if (o.pointsDiscount) lines.push(`Pratello Pontos: -${formatPrice(o.pointsDiscount)}`);
   lines.push(`*Total: ${formatPrice(o.total)}*`, '', `👤 ${o.customerName}${o.phone ? ` · 📞 ${o.phone}` : ''}`);
+  if (o.scheduledFor) lines.push(`🕒 *Agendado para ${formatSlot(o.scheduledFor)}*`);
   if (o.location.mode === 'delivery') {
     const a = o.location.address;
     const cityLine = [a.district, a.city && `${a.city}${a.state ? `/${a.state}` : ''}`].filter(Boolean).join(' · ');

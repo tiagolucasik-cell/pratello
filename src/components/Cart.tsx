@@ -1,9 +1,10 @@
-import { Armchair, Bike, ChevronRight, MapPin, Minus, Plus, ShoppingBag, Ticket, Trash2, X } from 'lucide-react';
+import { Armchair, Bike, ChevronRight, MapPin, Minus, Plus, ShoppingBag, Sparkles, Ticket, Trash2, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import type { Order } from '../types';
 import { itemDetail } from '../utils/extras';
 import { formatLocation, formatPrice, formatTime } from '../utils/format';
+import { useStoreConfig } from '../utils/store';
 import ProductImage from './ProductImage';
 import { Button, StatusBadge } from './ui';
 
@@ -14,19 +15,20 @@ interface CartProps {
 }
 
 export default function Cart({ onClose, onChangeLocation, myOrders }: CartProps) {
-  const { cartLines, subtotal, changeQuantity, removeFromCart, session } = useApp();
+  const { cartLines, subtotal, changeQuantity, removeFromCart, session, combo, addToCart } = useApp();
+  const { freeFrom } = useStoreConfig();
   const navigate = useNavigate();
 
   const location = session?.type === 'cliente' ? session.location : null;
   const isDelivery = location?.mode === 'delivery';
 
-  const activeOrders = myOrders.filter((o) => o.status !== 'entregue').slice(-3).reverse();
+  const activeOrders = myOrders.filter((o) => o.status !== 'entregue' && !o.cancelledAt).slice(-3).reverse();
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-4">
         <h2 className="flex items-center gap-2 text-lg font-bold text-zinc-900">
-          <ShoppingBag size={20} /> Seu Pedido
+          <span data-cart-target><ShoppingBag size={20} /></span> Seu Pedido
         </h2>
         {onClose && (
           <button onClick={onClose} className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100" aria-label="Fechar carrinho">
@@ -90,6 +92,19 @@ export default function Cart({ onClose, onChangeLocation, myOrders }: CartProps)
           </ul>
         )}
 
+        {combo && combo.missing.length > 0 && (
+          <button
+            onClick={() => combo.missing.forEach((p) => addToCart(p.id))}
+            className="mt-5 flex w-full items-center gap-3 rounded-xl border-2 border-dashed border-yellow-400 bg-yellow-50 p-3 text-left text-sm text-zinc-800"
+          >
+            <Sparkles size={18} className="shrink-0 text-yellow-600" />
+            <span className="min-w-0 flex-1">
+              Leve também <b>{combo.missing.map((p) => p.name).join(' e ')}</b> e economize <b>{formatPrice(combo.saving)}</b> no combo
+            </span>
+            <Plus size={18} className="shrink-0" />
+          </button>
+        )}
+
         {activeOrders.length > 0 && (
           <div className="mt-6 rounded-xl bg-zinc-50 p-4 ring-1 ring-zinc-200">
             <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-zinc-500">Acompanhe seus pedidos</p>
@@ -117,6 +132,20 @@ export default function Cart({ onClose, onChangeLocation, myOrders }: CartProps)
       </div>
 
       <div className="space-y-3 border-t border-zinc-200 px-5 py-4">
+        {isDelivery && freeFrom > 0 && cartLines.length > 0 && (
+          <div className="text-xs text-zinc-600">
+            {subtotal >= freeFrom ? <b className="text-green-700">Você ganhou frete grátis!</b> : <>Faltam <b className="text-zinc-900">{formatPrice(freeFrom - subtotal)}</b> para frete grátis</>}
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-zinc-200">
+              <div className={`h-full rounded-full transition-all duration-500 ${subtotal >= freeFrom ? 'bg-green-500' : 'bg-yellow-400'}`} style={{ width: `${Math.min(100, (subtotal / freeFrom) * 100)}%` }} />
+            </div>
+          </div>
+        )}
+        {combo && combo.discount > 0 && (
+          <p data-combo-applied className="flex items-center justify-between rounded-lg bg-green-50 px-3 py-2 text-sm font-semibold text-green-800 ring-1 ring-green-200">
+            <span className="flex items-center gap-1.5"><Sparkles size={14} /> {combo.name}{combo.times > 1 ? ` (${combo.times}x)` : ''}</span>
+            <span>- {formatPrice(combo.discount)}</span>
+          </p>
+        )}
         {cartLines.length > 0 && (
           <p className="flex items-center gap-2 rounded-lg bg-yellow-50 px-3 py-2 text-xs text-yellow-900 ring-1 ring-yellow-200">
             <Ticket size={14} className="shrink-0" /> Cupons, frete e pagamento na próxima etapa

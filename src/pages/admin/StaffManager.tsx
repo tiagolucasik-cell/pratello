@@ -27,13 +27,14 @@ export default function StaffManager() {
   const open = (u?: StaffUser) => {
     setError('');
     setShowPass(!u);
-    setForm(u ? { ...u } : { name: '', role: 'funcionario', login: '', password: '' });
+    setForm(u ? { ...u, password: '' } : { name: '', role: 'funcionario', login: '', password: '' });
   };
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!form) return;
-    if (!form.name.trim() || !form.login.trim() || !form.password) return setError('Preencha todos os campos.');
+    if (!form.name.trim() || !form.login.trim() || (!form.id && !form.password)) return setError('Preencha todos os campos.');
+    if (form.password && form.password.length < 4) return setError('A senha precisa ter pelo menos 4 caracteres.');
     const err = saveUser({ ...form, name: form.name.trim() });
     if (err) return setError(err);
     setForm(null);
@@ -108,11 +109,12 @@ export default function StaffManager() {
             <Field label="Login (usuário ou e-mail)">
               <Input value={form.login} onChange={(e) => set('login', e.target.value)} placeholder="nome@pratello.com" autoComplete="off" />
             </Field>
-            <Field label="Senha">
+            <Field label="Senha" hint={form.id ? 'Deixe em branco para manter a senha atual. As senhas ficam criptografadas.' : undefined}>
               <div className="relative">
                 <Input
                   type={showPass ? 'text' : 'password'}
                   value={form.password}
+                  placeholder={form.id ? '••••  (sem alteração)' : ''}
                   onChange={(e) => set('password', e.target.value)}
                   autoComplete="new-password"
                   className="pr-11"
